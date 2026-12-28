@@ -26,6 +26,8 @@
   --color-green: #5b7a6b;
   --color-mint: #8fae9c;
   --color-clay: #c0704f;
+  /* Termômetro: amarelo = em dia, com pouca margem. */
+  --color-amber: #a77b22;
 
   --font-display: 'Archivo', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --font-sans: 'Figtree', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

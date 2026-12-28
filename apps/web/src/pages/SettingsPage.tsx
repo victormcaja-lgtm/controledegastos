@@ -396,11 +396,17 @@ function OpeningBalanceCard({ settings }: { settings: SettingsDTO }) {
   const updateSettings = useUpdateSettings();
   const toReais = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 
-  const { register, handleSubmit } = useForm<{ saldo: string; data: string; media: string }>({
+  const { register, handleSubmit } = useForm<{
+    saldo: string;
+    data: string;
+    media: string;
+    margem: number;
+  }>({
     defaultValues: {
       saldo: toReais(settings.openingBalanceCents),
       data: settings.openingDate ?? localTodayISO(),
       media: settings.dailyBudgetCents === null ? '' : toReais(settings.dailyBudgetCents),
+      margem: settings.comfortMarginPercent,
     },
   });
 
@@ -416,6 +422,7 @@ function OpeningBalanceCard({ settings }: { settings: SettingsDTO }) {
         openingBalanceCents,
         openingDate: values.data,
         dailyBudgetCents: dailyBudgetCents === null ? null : Math.max(0, dailyBudgetCents),
+        comfortMarginPercent: Math.min(100, Math.max(0, Math.round(Number(values.margem) || 0))),
       });
       show('Saldo atualizado');
     } catch (error) {
@@ -451,6 +458,12 @@ function OpeningBalanceCard({ settings }: { settings: SettingsDTO }) {
           hint={`Deixe vazio para calcular pelos seus lançamentos dos últimos 90 dias. Ex.: ${formatMoney(5000)}.`}
         >
           <Input inputMode="decimal" placeholder="automático" {...register('media')} />
+        </FormField>
+        <FormField
+          label="Margem do termômetro (%)"
+          hint="Verde quando o dinheiro livre do mês passa desta porcentagem do que entra. Padrão: 20%."
+        >
+          <Input type="number" min={0} max={100} {...register('margem', { valueAsNumber: true })} />
         </FormField>
         <Button type="submit" fullWidth loading={updateSettings.isPending}>
           Salvar saldo

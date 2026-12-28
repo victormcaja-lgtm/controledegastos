@@ -96,6 +96,14 @@ export class CashflowInputLoader {
         amountCents: income.amountCents,
         receiptDay: income.receiptDay,
       })),
+      incomeReceipts: transactions
+        .filter((transaction) => transaction.incomeId && transaction.incomeMonth)
+        .map((transaction) => ({
+          incomeId: transaction.incomeId!,
+          month: toMonthRef(transaction.incomeMonth!),
+        })),
+      incomesConfirmedSince: settings.incomesConfirmedSince,
+      comfortMarginPercent: settings.comfortMarginPercent,
       bills: bills.map((bill) => ({
         id: bill.id,
         name: bill.name,
@@ -157,8 +165,10 @@ function emptyCashflow(from: string, to: string, today: string): Cashflow {
     firstNegativeDate: null,
     dailyAverageCents: 0,
     overdueBills: [],
+    pendingIncomes: [],
     days: [],
     months: [],
+    currentMonth: null,
   };
 }
 

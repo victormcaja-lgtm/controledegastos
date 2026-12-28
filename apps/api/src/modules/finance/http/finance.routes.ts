@@ -6,6 +6,7 @@ import {
   cardPurchaseSchema,
   cardSchema,
   cashflowQuerySchema,
+  confirmIncomeRequestSchema,
   cashflowSchema,
   convertDebtRequestSchema,
   createCardPurchaseRequestSchema,
@@ -473,6 +474,31 @@ export function financeRoutes(container: Container): FastifyPluginAsyncZod {
       },
       async (request) =>
         container.incomes.update.execute(request.actor.userId, request.params.id, request.body),
+    );
+
+    route.post(
+      '/incomes/:id/receipts',
+      {
+        schema: {
+          tags: ['Entradas'],
+          summary: 'Recebi: confirma a entrada fixa de um mês (cria o lançamento)',
+          security: [{ bearerAuth: [] }],
+          params: paramsSchema,
+          body: confirmIncomeRequestSchema,
+          response: { 201: transactionSchema, 404: apiErrorSchema, 409: apiErrorSchema },
+        },
+      },
+      async (request, reply) =>
+        reply
+          .status(201)
+          .send(
+            await container.incomes.confirm.execute(
+              request.actor.userId,
+              request.params.id,
+              request.body,
+              new Date().toISOString().slice(0, 10),
+            ),
+          ),
     );
 
     route.delete(

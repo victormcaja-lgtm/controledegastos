@@ -306,6 +306,8 @@ export const settingsSchema = z.object({
   openingDate: z.string().nullable(),
   /** Gasto médio diário definido pelo usuário; `null` = calcular pelo histórico. */
   dailyBudgetCents: z.number().int().nullable(),
+  /** Termômetro: folga mínima (em % das entradas do mês) para ficar verde. */
+  comfortMarginPercent: z.number().int(),
 });
 export type SettingsDTO = z.infer<typeof settingsSchema>;
 
@@ -333,6 +335,7 @@ export const updateSettingsRequestSchema = z
       .optional(),
     openingDate: isoDateSchema.nullable().optional(),
     dailyBudgetCents: centsOrZeroSchema.nullable().optional(),
+    comfortMarginPercent: z.number().int().min(0).max(100).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, 'Nada para atualizar.');
 export type UpdateSettingsRequest = z.infer<typeof updateSettingsRequestSchema>;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { formatMoney, parseBRLToCents, type CashflowEvent } from '@grana/shared';
+import { formatMoney, parseBRLToCents, type CurrentMonthSummary } from '@grana/shared';
 import { Button } from '@/components/atoms/Button';
 import { Card } from '@/components/atoms/Card';
 import { Input } from '@/components/atoms/Input';
@@ -10,29 +10,33 @@ import { Spinner } from '@/components/atoms/Spinner';
 import { EmptyState } from '@/components/atoms/EmptyState';
 import { FormField } from '@/components/molecules/FormField';
 import { SectionHeader } from '@/components/molecules/SectionHeader';
-import { StatCard } from '@/components/molecules/StatCard';
-import { BalanceChart } from '@/components/organisms/BalanceChart';
-import { OverdueBillsList } from '@/components/organisms/OverdueBillsList';
-import { useCashflow, useSettings, useUpdateSettings } from '@/application/hooks/queries';
+import { PendingIncomesList } from '@/components/organisms/PendingIncomesList';
+import { PendingPaymentsList } from '@/components/organisms/PendingPaymentsList';
+import { STATUS_COPY, ThermometerBar } from '@/components/organisms/Thermometer';
+import {
+  useCashflow,
+  useCategoryReport,
+  useSettings,
+  useUpdateSettings,
+} from '@/application/hooks/queries';
 import { useToast } from '@/application/toast/ToastProvider';
-import { addDaysISO, dayLabel, localTodayISO, shortDate } from '@/application/dates';
+import { lastDayOfMonthISO, localTodayISO, shortDate } from '@/application/dates';
 import { ApiRequestError } from '@/infra/http/api-client';
 
-const PAST_DAYS = 14;
-const AHEAD_DAYS = 60;
-
 /**
- * Tela inicial do saldo futuro: quanto tenho HOJE, quanto vou ter no fim do
- * mês e qual o dia mais apertado pela frente. Sem "fechar mês" — o saldo
- * continua de um mês para o outro.
+ * Tela inicial: responde, nesta ordem, "estou tranquilo?", "quanto posso gastar
+ * hoje?", "quanto tenho?", "como fecho o mês?", "o que falta pagar?" e "onde
+ * estou gastando mais?". Sem gráfico e sem enfeite: a previsão detalhada fica
+ * na tela Previsão.
  */
 export function CashflowHomePage() {
   const today = localTodayISO();
-  const from = addDaysISO(today, -PAST_DAYS);
-  const to = addDaysISO(today, AHEAD_DAYS);
+  const from = `${today.slice(0, 7)}-01`;
+  const to = lastDayOfMonthISO(today);
 
   const { data, isPending, isError } = useCashflow(from, to);
   const { data: settings } = useSettings();
+  const { data: report } = useCategoryReport(today.slice(0, 7));
   const hideCents = settings?.roundCents ?? false;
 
   if (isPending) return <Spinner />;
@@ -45,152 +49,209 @@ export function CashflowHomePage() {
     );
   }
 
-  if (!data.configured) return <OpeningBalanceForm today={today} />;
+  if (!data.configured || !data.currentMonth) return <OpeningBalanceForm today={today} />;
 
-  const upcoming = data.days
-    .filter((day) => day.date > today && day.date <= addDaysISO(today, 7))
-    .flatMap((day) =>
-      day.events
-        .filter((event) => event.kind !== 'DAILY_AVERAGE')
-        .map((event) => ({ ...event, date: day.date })),
-    );
-
-  const negativeToday = data.todayBalanceCents < 0;
+  const month = data.currentMonth;
+  const copy = STATUS_COPY[month.status];
+  const topCategories = (report?.items ?? []).slice(0, 3);
 
   return (
     <div className="px-5 pt-[22px] pb-6">
       <div className="mb-4 flex items-baseline justify-between">
-        <h1 className="font-display text-[22px] font-bold tracking-[-0.02em]">Seu saldo</h1>
+        <h1 className="font-display text-[22px] font-bold tracking-[-0.02em]">{month.label}</h1>
         <Link to="/diario" className="text-[13px] font-medium text-green hover:underline">
           ver diário
         </Link>
       </div>
 
       <Card padding="lg">
-        <p className="text-[13px] text-muted">Tenho hoje</p>
-        <Money
-          cents={data.todayBalanceCents}
-          hideCents={hideCents}
-          className={clsx(
-            'mt-1.5 block font-display text-[46px] leading-[1.05] font-bold tracking-[-0.035em]',
-            negativeToday && 'text-clay',
-          )}
-        />
-        <p
-          className={clsx(
-            'mt-1.5 text-[13px]',
-            data.firstNegativeDate ? 'text-clay' : 'text-green',
-          )}
-        >
-          {data.firstNegativeDate
-            ? `Atenção: pelo previsto, o saldo fica negativo em ${shortDate(data.firstNegativeDate)}.`
-            : 'Pelo previsto, seu saldo não fica negativo nos próximos 60 dias.'}
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <p className={clsx('font-display text-[15px] font-semibold', copy.text)}>{copy.title}</p>
+          <span className="text-[12px] text-muted">termômetro</span>
+        </div>
+        <div className="mt-2">
+          <ThermometerBar status={month.status} />
+        </div>
+        <p className="mt-2 text-[12.5px] leading-relaxed text-soft">{copy.description}</p>
 
-        <BalanceChart days={data.days} today={today} highlight={data.lowest} />
+        <div className="mt-5 border-t border-line-soft pt-4">
+          <p className="text-[11.5px] font-semibold tracking-wide text-muted uppercase">
+            Você pode gastar
+          </p>
+          <p className="mt-0.5 font-display leading-tight font-bold tracking-[-0.03em]">
+            <Money
+              cents={month.dailyAllowanceCents}
+              hideCents={hideCents}
+              className={clsx('text-[42px]', month.dailyAllowanceCents === 0 && 'text-clay')}
+            />{' '}
+            <span className="text-[18px] text-soft">por dia</span>
+          </p>
+          <p className="mt-1 text-[12.5px] text-muted">
+            {month.daysLeft === 1
+              ? 'hoje é o último dia do mês'
+              : `até ${shortDate(to)} · faltam ${month.daysLeft} dias`}
+            {month.freeCents > 0
+              ? ` · livre no mês: ${formatMoney(month.freeCents, { hideCents })}`
+              : ''}
+          </p>
+        </div>
       </Card>
 
-      <div className="mt-3.5 flex gap-3">
-        <StatCard label="No fim do mês" cents={data.endOfMonthCents} hideCents={hideCents} />
-        <StatCard
-          label={data.lowest ? `Menor saldo (${shortDate(data.lowest.date)})` : 'Menor saldo'}
-          cents={data.lowest?.balanceCents ?? data.todayBalanceCents}
+      <div className="mt-3.5 grid grid-cols-2 gap-3">
+        <Stat label="Saldo atual" cents={data.todayBalanceCents} hideCents={hideCents} />
+        <Stat
+          label="Fecha o mês com"
+          cents={month.closingCents}
           hideCents={hideCents}
+          hint="previsto"
+        />
+        <Stat
+          label="Entrou no mês"
+          cents={month.incomeCents}
+          hideCents={hideCents}
+          tone="in"
+          hint={
+            month.expectedIncomeCents > 0
+              ? `+ ${formatMoney(month.expectedIncomeCents, { hideCents })} previsto`
+              : undefined
+          }
+        />
+        <Stat
+          label="Saiu no mês"
+          cents={month.expenseCents}
+          hideCents={hideCents}
+          hint={
+            month.obligationsCents > 0
+              ? `+ ${formatMoney(month.obligationsCents, { hideCents })} a pagar`
+              : undefined
+          }
         />
       </div>
 
-      {data.overdueBills.length > 0 && (
-        <Card className="mt-3.5 border-clay/40">
-          <SectionHeader
-            title="Em atraso"
-            aside={
-              <span className="text-clay">
-                {formatMoney(
-                  data.overdueBills.reduce((sum, bill) => sum + bill.amountCents, 0),
-                  { hideCents },
-                )}
-              </span>
-            }
-          />
-          <p className="mt-1 text-[12.5px] leading-relaxed text-soft">
-            Conta não paga não some: ela acumula e já está descontada da sua previsão.
-          </p>
-          <OverdueBillsList bills={data.overdueBills} hideCents={hideCents} />
+      <PendingCard month={month} today={today} hideCents={hideCents} />
+
+      {data.pendingIncomes.length > 0 && (
+        <Card className="mt-3.5">
+          <SectionHeader title="A receber" />
+          <PendingIncomesList incomes={data.pendingIncomes} hideCents={hideCents} />
         </Card>
       )}
 
       <Card className="mt-3.5">
         <SectionHeader
-          title="Próximos 7 dias"
+          title="Onde mais gastei"
           aside={
-            <Link to="/posso-comprar" className="text-green hover:underline">
-              posso comprar?
+            <Link to="/mais" className="text-green hover:underline">
+              ver tudo
             </Link>
           }
         />
-        {upcoming.length === 0 ? (
-          <p className="py-4 text-[13px] text-muted">Nada previsto para esta semana.</p>
+        {topCategories.length === 0 ? (
+          <p className="py-3 text-[13px] text-muted">Nenhum gasto lançado neste mês ainda.</p>
         ) : (
-          <ul className="mt-1">
-            {upcoming.map((event, index) => (
-              <UpcomingRow
-                key={`${event.date}-${index}`}
-                event={event}
-                today={today}
-                hideCents={hideCents}
-              />
+          <ul className="mt-2 flex flex-col gap-2.5">
+            {topCategories.map((item) => (
+              <li key={item.categoryId ?? item.name}>
+                <div className="flex items-baseline justify-between text-[13px]">
+                  <span className="font-medium">{item.name}</span>
+                  <span className="text-soft">
+                    <Money cents={item.totalCents} hideCents={hideCents} /> · {item.percent}%
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line-soft">
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${item.relativeWidth}%`, background: item.color }}
+                  />
+                </div>
+              </li>
             ))}
           </ul>
         )}
       </Card>
 
-      <p className="mt-4 px-1 text-[12px] leading-relaxed text-muted">
-        A previsão considera entradas fixas, contas, faturas
-        {data.dailyAverageCents > 0
-          ? ` e um gasto médio de ${formatMoney(data.dailyAverageCents, { hideCents })} por dia`
-          : ''}
-        .{' '}
-        <Link to="/ajustes" className="text-green hover:underline">
-          Ajustar
-        </Link>
-      </p>
+      {data.dailyAverageCents > 0 && (
+        <p className="mt-4 px-1 text-[12px] leading-relaxed text-muted">
+          O fechamento previsto já desconta um gasto médio de{' '}
+          {formatMoney(data.dailyAverageCents, { hideCents })} por dia.{' '}
+          <Link to="/ajustes" className="text-green hover:underline">
+            Ajustar
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
 
-function UpcomingRow({
-  event,
-  today,
+function Stat({
+  label,
+  cents,
   hideCents,
+  hint,
+  tone,
 }: {
-  event: CashflowEvent & { date: string };
-  today: string;
+  label: string;
+  cents: number;
   hideCents: boolean;
+  hint?: string | undefined;
+  tone?: 'in';
 }) {
-  const income = event.amountCents > 0;
   return (
-    <li className="flex items-center gap-3 border-b border-line-soft py-[11px] last:border-0">
-      <div className="flex size-10 flex-col items-center justify-center rounded-xl bg-line-soft">
-        <span className="font-display text-sm leading-none font-bold">
-          {event.date.slice(8, 10)}
-        </span>
-        <span className="text-[9px] text-muted uppercase">{event.date.slice(5, 7)}</span>
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{event.label}</p>
-        <p className="text-[11.5px] text-muted">{dayLabel(event.date, today)}</p>
-      </div>
+    <Card padding="sm">
+      <p className="text-xs text-muted">{label}</p>
       <Money
-        cents={event.amountCents}
+        cents={cents}
         hideCents={hideCents}
-        signed={income}
-        className={clsx('font-display text-[15px] font-semibold', income && 'text-green')}
+        className={clsx(
+          'mt-[3px] block font-display text-[19px] font-semibold tracking-[-0.02em]',
+          cents < 0 ? 'text-clay' : tone === 'in' ? 'text-green' : 'text-ink',
+        )}
       />
-    </li>
+      {hint && <p className="mt-0.5 text-[11px] text-muted">{hint}</p>}
+    </Card>
   );
 }
 
-/** Primeiro acesso: sem saldo inicial não existe saldo futuro. */
+function PendingCard({
+  month,
+  today,
+  hideCents,
+}: {
+  month: CurrentMonthSummary;
+  today: string;
+  hideCents: boolean;
+}) {
+  const total = month.pendingPayments.reduce((sum, item) => sum + item.amountCents, 0);
+  const late = month.pendingPayments.filter((item) => item.late).length;
+  return (
+    <Card className={clsx('mt-3.5', late > 0 && 'border-clay/40')}>
+      <SectionHeader
+        title="Contas pendentes"
+        aside={
+          <Link to="/contas" className="text-green hover:underline">
+            ver contas
+          </Link>
+        }
+      />
+      {month.pendingPayments.length === 0 ? (
+        <p className="py-3 text-[13px] text-muted">Tudo pago até o fim do mês. 🎉</p>
+      ) : (
+        <>
+          <p className="mt-1 text-[12.5px] text-soft">
+            {formatMoney(total, { hideCents })} até o fim do mês
+            {late > 0 ? ` · ${late} atrasada${late === 1 ? '' : 's'} (conta não paga acumula)` : ''}
+          </p>
+          <PendingPaymentsList
+            payments={month.pendingPayments}
+            today={today}
+            hideCents={hideCents}
+          />
+        </>
+      )}
+    </Card>
+  );
+}
+
 function OpeningBalanceForm({ today }: { today: string }) {
   const { show, showError } = useToast();
   const update = useUpdateSettings();

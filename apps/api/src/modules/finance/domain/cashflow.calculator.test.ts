@@ -308,3 +308,159 @@ describe('addDaysISO', () => {
     expect(addDaysISO('2026-03-01', -1)).toBe('2026-02-28');
   });
 });
+
+describe('projectCashFlow — entradas fixas com "Recebi"', () => {
+  const salary = { id: 'i1', name: 'Salário', amountCents: 300_000, receiptDay: 5 };
+
+  it('antes da data de corte, a entrada conta como recebida (comportamento antigo)', () => {
+    const result = projectCashFlow(
+      baseInput({ incomes: [salary], incomesConfirmedSince: '2026-10-10' }),
+      '2026-10-01',
+      '2026-10-31',
+    );
+    expect(result.todayBalanceCents).toBe(400_000);
+    expect(result.pendingIncomes).toHaveLength(0);
+  });
+
+  it('sem "Recebi", a entrada vencida fica a receber hoje e fora do saldo real', () => {
+    const result = projectCashFlow(
+      baseInput({ incomes: [salary], incomesConfirmedSince: '2026-10-01' }),
+      '2026-10-01',
+      '2026-10-31',
+    );
+    expect(result.todayBalanceCents).toBe(100_000);
+    expect(result.pendingIncomes).toEqual([
+      {
+        incomeId: 'i1',
+        name: 'Salário',
+        month: '2026-10',
+        dueDate: '2026-10-05',
+        amountCents: 300_000,
+        late: true,
+      },
+    ]);
+    const today = result.days.find((d) => d.date === '2026-10-15')!;
+    expect(today.events[0]).toMatchObject({ kind: 'INCOME_PENDING', projected: true });
+    expect(today.balanceCents).toBe(400_000);
+  });
+
+  it('a próxima entrada do mês aparece como pendente, não atrasada', () => {
+    const result = projectCashFlow(
+      baseInput({
+        incomes: [{ ...salary, receiptDay: 20 }],
+        incomesConfirmedSince: '2026-10-01',
+      }),
+      '2026-10-01',
+      '2026-10-31',
+    );
+    expect(result.pendingIncomes[0]).toMatchObject({ dueDate: '2026-10-20', late: false });
+    expect(balanceOn(result, '2026-10-20')).toBe(400_000);
+  });
+
+  it('com "Recebi", vale o lançamento e a previsão some', () => {
+    const result = projectCashFlow(
+      baseInput({
+        incomes: [salary],
+        incomesConfirmedSince: '2026-10-01',
+        incomeReceipts: [{ incomeId: 'i1', month: '2026-10' }],
+        transactions: [
+          { id: 't1', date: '2026-10-06', type: 'INCOME', amountCents: 310_000, label: 'Salário' },
+        ],
+      }),
+      '2026-10-01',
+      '2026-11-30',
+    );
+    expect(result.pendingIncomes).toHaveLength(0);
+    expect(result.todayBalanceCents).toBe(410_000);
+    // Novembro continua previsto.
+    expect(balanceOn(result, '2026-11-05')).toBe(710_000);
+  });
+});
+
+describe('painel do mês e termômetro', () => {
+  const month = () =>
+    baseInput({
+      incomesConfirmedSince: '2026-10-01',
+      incomes: [{ id: 'i1', name: 'Salário', amountCents: 300_000, receiptDay: 20 }],
+      bills: [
+        {
+          id: 'b1',
+          name: 'Aluguel',
+          amountCents: 150_000,
+          dueDay: 25,
+          startMonth: '2026-01',
+          totalInstallments: null,
+        },
+        {
+          id: 'b2',
+          name: 'Internet',
+          amountCents: 10_000,
+          dueDay: 10,
+          startMonth: '2026-01',
+          totalInstallments: null,
+        },
+      ],
+      transactions: [
+        { id: 't1', date: '2026-10-05', type: 'EXPENSE', amountCents: 20_000, label: 'Mercado' },
+        { id: 't2', date: '2026-10-07', type: 'INCOME', amountCents: 5_000, label: 'Pix' },
+      ],
+      dailyAverageCents: 1_000,
+    });
+
+  it('calcula entradas, saídas, folga, valor por dia, fechamento e pendências', () => {
+    const { currentMonth, todayBalanceCents } = projectCashFlow(
+      month(),
+      '2026-10-01',
+      '2026-10-31',
+    );
+    expect(todayBalanceCents).toBe(85_000);
+    expect(currentMonth).toMatchObject({
+      month: '2026-10',
+      incomeCents: 5_000,
+      expenseCents: 20_000,
+      expectedIncomeCents: 300_000,
+      // Aluguel a vencer + Internet atrasada; o gasto médio fica de fora.
+      obligationsCents: 160_000,
+      freeCents: 225_000,
+      daysLeft: 17,
+      dailyAllowanceCents: Math.floor(225_000 / 17),
+      closingCents: 85_000 - 10_000 + 300_000 - 150_000 - 16 * 1_000,
+      status: 'GREEN',
+    });
+    expect(currentMonth!.pendingPayments.map((p) => [p.name, p.dueDate, p.late])).toEqual([
+      ['Internet', '2026-10-10', true],
+      ['Aluguel', '2026-10-25', false],
+    ]);
+  });
+
+  it('amarelo quando sobra menos que a margem (20% do que entra)', () => {
+    const input = month();
+    input.bills[0]!.amountCents = 340_000;
+    const { currentMonth } = projectCashFlow(input, '2026-10-01', '2026-10-31');
+    // 85.000 + 300.000 − 350.000 = 35.000 < 20% de 305.000.
+    expect(currentMonth).toMatchObject({ freeCents: 35_000, status: 'YELLOW' });
+  });
+
+  it('vermelho quando as obrigações passam dos recursos, e o valor por dia fica zero', () => {
+    const input = month();
+    input.bills[0]!.amountCents = 500_000;
+    const { currentMonth } = projectCashFlow(input, '2026-10-01', '2026-10-31');
+    expect(currentMonth).toMatchObject({ status: 'RED', dailyAllowanceCents: 0 });
+    expect(currentMonth!.freeCents).toBeLessThan(0);
+  });
+
+  it('a margem é ajustável', () => {
+    const input = { ...month(), comfortMarginPercent: 80 };
+    expect(projectCashFlow(input, '2026-10-01', '2026-10-31').currentMonth!.status).toBe('YELLOW');
+  });
+
+  it('cada mês da previsão tem situação, pendências e menor saldo', () => {
+    const input = month();
+    input.bills[0]!.amountCents = 400_000;
+    const { months } = projectCashFlow(input, '2026-10-01', '2026-12-31');
+    const november = months.find((m) => m.month === '2026-11')!;
+    expect(november.pendingCents).toBe(410_000);
+    expect(november.lowestCents).toBeLessThan(0);
+    expect(november.status).toBe('RED');
+  });
+});

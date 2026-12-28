@@ -62,6 +62,7 @@ import {
   UpdateBillUseCase,
 } from './modules/finance/application/bills.usecases.js';
 import {
+  ConfirmIncomeUseCase,
   CreateIncomeUseCase,
   DeleteIncomeUseCase,
   ListIncomesUseCase,
@@ -204,6 +205,7 @@ export function buildContainer(app: FastifyInstance) {
       create: new CreateIncomeUseCase(incomeRepository),
       update: new UpdateIncomeUseCase(incomeRepository),
       remove: new DeleteIncomeUseCase(incomeRepository),
+      confirm: new ConfirmIncomeUseCase(incomeRepository, transactionRepository, categoryRepository),
     },
     debts: {
       overview: new GetDebtOverviewUseCase(debtRepository),

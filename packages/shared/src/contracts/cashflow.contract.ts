@@ -53,6 +53,8 @@ export const cashflowEventKindSchema = z.enum([
   'TRANSACTION',
   /** Entrada fixa (salário...). */
   'INCOME',
+  /** Entrada fixa que já devia ter caído e ainda não teve "Recebi": aparece hoje, prevista. */
+  'INCOME_PENDING',
   /** Conta fixa paga ou prevista. */
   'BILL',
   /** Conta fixa vencida e não paga: aparece hoje até ser paga. */
@@ -105,6 +107,31 @@ export const overdueBillSchema = z.object({
 });
 export type OverdueBill = z.infer<typeof overdueBillSchema>;
 
+export const pendingIncomeSchema = z.object({
+  incomeId: idSchema,
+  name: z.string(),
+  month: z.string(),
+  dueDate: z.string(),
+  amountCents: z.number().int(),
+  /** Já passou do dia e ainda não teve "Recebi". */
+  late: z.boolean(),
+});
+export type PendingIncome = z.infer<typeof pendingIncomeSchema>;
+
+/** "Recebi": confirma uma entrada fixa de uma competência (cria o lançamento). */
+export const confirmIncomeRequestSchema = z.object({
+  month: monthRefSchema,
+  /** Valor que de fato caiu. Padrão: o valor da entrada. */
+  amountCents: centsSchema.optional(),
+  /** Dia em que caiu. Padrão: hoje (do servidor). */
+  receivedOn: isoDateSchema.optional(),
+});
+export type ConfirmIncomeRequest = z.infer<typeof confirmIncomeRequestSchema>;
+
+/** Termômetro: verde = dinheiro rendendo, amarelo = em dia com pouca margem, vermelho = negativo. */
+export const financialStatusSchema = z.enum(['GREEN', 'YELLOW', 'RED']);
+export type FinancialStatus = z.infer<typeof financialStatusSchema>;
+
 export const cashflowMonthSchema = z.object({
   month: z.string(),
   label: z.string(),
@@ -119,8 +146,54 @@ export const cashflowMonthSchema = z.object({
   closingCents: z.number().int(),
   /** Mês que já acabou. */
   closed: z.boolean(),
+  /** Contas e faturas ainda por pagar no mês (previstas). */
+  pendingCents: z.number().int(),
+  /** Menor saldo do mês. */
+  lowestCents: z.number().int(),
+  status: financialStatusSchema,
 });
 export type CashflowMonth = z.infer<typeof cashflowMonthSchema>;
+
+export const pendingPaymentSchema = z.object({
+  kind: z.enum(['BILL', 'CARD_INVOICE']),
+  /** Conta fixa ou cartão. */
+  refId: z.string(),
+  /** Competência (conta) ou mês da fatura. */
+  month: z.string(),
+  name: z.string(),
+  dueDate: z.string(),
+  amountCents: z.number().int(),
+  /** Venceu e não foi paga. */
+  late: z.boolean(),
+});
+export type PendingPayment = z.infer<typeof pendingPaymentSchema>;
+
+/** O mês corrente como a tela inicial mostra: quanto tenho, quanto posso gastar, como fecho. */
+export const currentMonthSummarySchema = z.object({
+  month: z.string(),
+  label: z.string(),
+  /** Entradas que já aconteceram no mês. */
+  incomeCents: z.number().int(),
+  /** Saídas que já aconteceram no mês (sem o que foi guardado em metas). */
+  expenseCents: z.number().int(),
+  savedCents: z.number().int(),
+  /** Entradas ainda previstas até o fim do mês (inclui as "a receber"). */
+  expectedIncomeCents: z.number().int(),
+  /** Contas, atrasadas, faturas e lançamentos agendados até o fim do mês. */
+  obligationsCents: z.number().int(),
+  /** Saldo de hoje + previstas − obrigações: o dinheiro livre do mês. */
+  freeCents: z.number().int(),
+  /** Dias até o fim do mês, contando hoje. */
+  daysLeft: z.number().int(),
+  /** "Você pode gastar R$ X por dia" = folga ÷ dias restantes (nunca negativo). */
+  dailyAllowanceCents: z.number().int(),
+  /** Saldo previsto no último dia do mês (com o gasto médio). */
+  closingCents: z.number().int(),
+  status: financialStatusSchema,
+  /** Contas e faturas pendentes até o fim do mês, atrasadas primeiro na data. */
+  pendingPayments: z.array(pendingPaymentSchema),
+});
+export type CurrentMonthSummary = z.infer<typeof currentMonthSummarySchema>;
 
 export const cashflowSchema = z.object({
   /** `false` enquanto o usuário não informou o saldo inicial. */
@@ -138,8 +211,12 @@ export const cashflowSchema = z.object({
   firstNegativeDate: z.string().nullable(),
   dailyAverageCents: z.number().int(),
   overdueBills: z.array(overdueBillSchema),
+  /** Entradas fixas esperando "Recebi" até o fim do mês (atrasadas e a vencer). */
+  pendingIncomes: z.array(pendingIncomeSchema),
   days: z.array(cashflowDaySchema),
   months: z.array(cashflowMonthSchema),
+  /** `null` enquanto o saldo inicial não foi informado. */
+  currentMonth: currentMonthSummarySchema.nullable(),
 });
 export type Cashflow = z.infer<typeof cashflowSchema>;
 
