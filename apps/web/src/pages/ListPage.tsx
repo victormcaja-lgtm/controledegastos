@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { categoryPath } from '@/application/categories';
+import { formatMoney } from '@grana/shared';
+import { categoryPath, groupCategories } from '@/application/categories';
 import { Money } from '@/components/atoms/Money';
 import { Chip } from '@/components/atoms/Chip';
 import { Spinner } from '@/components/atoms/Spinner';
@@ -19,20 +20,52 @@ import { useToast } from '@/application/toast/ToastProvider';
 export function ListPage() {
   const navigate = useNavigate();
   const { month, setMonth } = useMonth();
-  const [categoryId, setCategoryId] = useState<string | undefined>(undefined);
+  /** 'ALL', 'INCOME', 'EXPENSE' ou o id de um grupo (que inclui os itens dele). */
+  const [filter, setFilter] = useState<string>('ALL');
   const [toDelete, setToDelete] = useState<string | null>(null);
 
   const { show } = useToast();
   const { data: categories } = useCategories();
   const { data: settings } = useSettings();
-  const { data, isPending } = useTransactions({
-    month,
-    ...(categoryId ? { categoryId } : {}),
-    perPage: 100,
-  });
+  const { data, isPending } = useTransactions({ month, perPage: 100 });
   const remove = useDeleteTransaction();
 
   const hideCents = settings?.roundCents ?? false;
+  const expenseGroups = useMemo(() => groupCategories(categories ?? [], 'EXPENSE'), [categories]);
+
+  // Filtro no aparelho: um grupo (Gastos fixos) precisa incluir os itens dele.
+  const days = useMemo(() => {
+    const groupIds = (() => {
+      const group = expenseGroups.find((item) => item.category.id === filter);
+      return group
+        ? new Set([group.category.id, ...group.children.map((child) => child.id)])
+        : null;
+    })();
+    return (data?.groups ?? [])
+      .map((day) => {
+        const items = day.items.filter((item) =>
+          filter === 'ALL'
+            ? true
+            : filter === 'INCOME' || filter === 'EXPENSE'
+              ? item.type === filter
+              : (groupIds?.has(item.category.id) ?? false),
+        );
+        const net = items.reduce(
+          (sum, item) => sum + (item.type === 'INCOME' ? item.amountCents : -item.amountCents),
+          0,
+        );
+        return { ...day, items, net };
+      })
+      .filter((day) => day.items.length > 0);
+  }, [data, filter, expenseGroups]);
+
+  const totals = (data?.items ?? []).reduce(
+    (sum, item) =>
+      item.type === 'INCOME'
+        ? { ...sum, in: sum.in + item.amountCents }
+        : { ...sum, out: sum.out + item.amountCents },
+    { in: 0, out: 0 },
+  );
 
   async function confirmDelete() {
     if (!toDelete) return;
@@ -43,42 +76,49 @@ export function ListPage() {
 
   return (
     <div className="px-5 pt-[22px] pb-6">
-      <MonthSwitcher month={month} onChange={setMonth} subtitle={data?.summary} />
+      <MonthSwitcher
+        month={month}
+        onChange={setMonth}
+        subtitle={
+          data
+            ? `entrou ${formatMoney(totals.in, { hideCents })} · saiu ${formatMoney(totals.out, { hideCents })}`
+            : undefined
+        }
+      />
 
       <div className="no-scrollbar -mx-5 mb-3.5 flex gap-2 overflow-x-auto px-5 pb-1">
-        <Chip label="Todos" selected={!categoryId} onClick={() => setCategoryId(undefined)} />
-        {(categories ?? [])
-          .filter((category) => !category.archivedAt)
-          .map((category) => (
-            <Chip
-              key={category.id}
-              label={category.name}
-              dotColor={category.color}
-              selected={categoryId === category.id}
-              onClick={() => setCategoryId(category.id)}
-            />
-          ))}
+        <Chip label="Todos" selected={filter === 'ALL'} onClick={() => setFilter('ALL')} />
+        <Chip label="Entradas" selected={filter === 'INCOME'} onClick={() => setFilter('INCOME')} />
+        <Chip label="Saídas" selected={filter === 'EXPENSE'} onClick={() => setFilter('EXPENSE')} />
+        {expenseGroups.map((group) => (
+          <Chip
+            key={group.category.id}
+            label={group.category.name}
+            dotColor={group.category.color}
+            selected={filter === group.category.id}
+            onClick={() => setFilter(group.category.id)}
+          />
+        ))}
       </div>
 
       {isPending ? (
         <Spinner />
-      ) : !data || data.groups.length === 0 ? (
+      ) : days.length === 0 ? (
         <EmptyState
           title="Nada lançado por aqui"
           description="Quando você registrar um gasto ou uma entrada, ele aparece nesta lista."
         />
       ) : (
         <div className="flex flex-col gap-3.5">
-          {data.groups.map((group) => (
+          {days.map((group) => (
             <section
               key={group.date}
               className="rounded-[22px] border border-line bg-card px-5 py-4"
             >
               <header className="flex items-baseline justify-between">
                 <h2 className="font-display text-sm font-semibold">{group.label}</h2>
-                {/* `totalCents` da API soma saídas como positivo; aqui o sinal é o do saldo. */}
                 <Money
-                  cents={-group.totalCents}
+                  cents={group.net}
                   hideCents={hideCents}
                   signed
                   className="text-xs text-muted"

@@ -24,6 +24,7 @@ import { SimulatePage } from '@/pages/SimulatePage';
 import { CardsPage } from '@/pages/CardsPage';
 import { ForecastPage } from '@/pages/ForecastPage';
 import { SpendingPage } from '@/pages/SpendingPage';
+import { MorePage } from '@/pages/MorePage';
 import { features } from '@/config/env';
 
 /** Só entra quem tem sessão. Guarda a rota pretendida para voltar depois do login. */
@@ -90,9 +91,12 @@ export function AppRoutes() {
             element={features.saldoFuturo ? <CashflowHomePage /> : <HomePage />}
           />
           <Route path="/lancar" element={<AddEntryPage />} />
-          <Route path="/lista" element={<ListPage />} />
+          <Route
+            path="/lista"
+            element={features.saldoFuturo ? <Navigate to="/extrato" replace /> : <ListPage />}
+          />
           <Route path="/contas" element={<BillsPage />} />
-          <Route path="/mais" element={<ReportPage />} />
+          <Route path="/mais" element={features.saldoFuturo ? <MorePage /> : <ReportPage />} />
           <Route path="/parcelas" element={<DebtsPage />} />
           <Route path="/guardar" element={<GoalsPage />} />
           <Route path="/ajustes" element={<SettingsPage />} />
@@ -104,6 +108,7 @@ export function AppRoutes() {
               <Route path="/cartoes" element={<CardsPage />} />
               <Route path="/previsao" element={<ForecastPage />} />
               <Route path="/gastos" element={<SpendingPage />} />
+              <Route path="/extrato" element={<ListPage />} />
               <Route path="/resultado" element={<Navigate to="/previsao" replace />} />
             </>
           )}

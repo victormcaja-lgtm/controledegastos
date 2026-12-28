@@ -464,3 +464,30 @@ describe('painel do mês e termômetro', () => {
     expect(november.status).toBe('RED');
   });
 });
+
+describe('painel com saldo inicial no meio do mês', () => {
+  it('entradas e saídas do mês contam o mês inteiro; o saldo parte do saldo inicial', () => {
+    const result = projectCashFlow(
+      baseInput({
+        openingDate: '2026-10-12',
+        transactions: [
+          { id: 't1', date: '2026-10-03', type: 'EXPENSE', amountCents: 40_000, label: 'Antes' },
+          { id: 't2', date: '2026-10-13', type: 'EXPENSE', amountCents: 5_000, label: 'Depois' },
+        ],
+        billPayments: [
+          {
+            billId: 'b9',
+            month: '2026-10',
+            status: 'PAID',
+            amountCents: 7_000,
+            paidOn: '2026-10-02',
+          },
+        ],
+      }),
+      '2026-10-01',
+      '2026-10-31',
+    );
+    expect(result.todayBalanceCents).toBe(95_000);
+    expect(result.currentMonth).toMatchObject({ expenseCents: 52_000, incomeCents: 0 });
+  });
+});

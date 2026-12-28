@@ -13,6 +13,7 @@ import { SectionHeader } from '@/components/molecules/SectionHeader';
 import { ConfirmDialog } from '@/components/molecules/ConfirmDialog';
 import { CalendarGrid } from '@/components/organisms/CalendarGrid';
 import { OverdueBillsList } from '@/components/organisms/OverdueBillsList';
+import { MoreTabs } from '@/components/organisms/MoreTabs';
 import {
   useBills,
   useCategories,
@@ -97,6 +98,7 @@ export function BillsPage() {
 
   return (
     <div className="px-5 pt-[22px] pb-6">
+      {features.saldoFuturo && <MoreTabs />}
       <MonthSwitcher
         month={month}
         onChange={setMonth}

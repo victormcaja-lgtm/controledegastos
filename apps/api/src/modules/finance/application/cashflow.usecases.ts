@@ -61,19 +61,22 @@ export class CashflowInputLoader {
     if (!settings.openingDate) return { configured: false };
 
     const openingDate = settings.openingDate;
-    const openingMonth = monthRefFromISODate(openingDate);
+    // O mês corrente é mostrado inteiro (extrato), mesmo que o saldo comece no meio dele.
+    const monthFirst = `${today.slice(0, 7)}-01`;
+    const loadFrom = openingDate < monthFirst ? openingDate : monthFirst;
+    const openingMonth = monthRefFromISODate(loadFrom);
     // Lançamentos futuros (agendados) também entram — por isso o teto bem à frente.
     const until = parseISODate(isoDateFromMonthDay(addMonths(monthRefFromISODate(today), 14), 1));
 
     const [transactions, bills, payments, incomes, cards, purchases, deposits, average] =
       await Promise.all([
-        this.transactions.listBetween(userId, parseISODate(openingDate), until),
+        this.transactions.listBetween(userId, parseISODate(loadFrom), until),
         this.bills.listActive(userId),
         this.bills.paymentsSince(userId, openingMonth),
         this.incomes.listActive(userId),
         this.cards.listByUser(userId),
         this.cards.listPurchases(userId),
-        this.goals.depositsSince(userId, parseISODate(openingDate)),
+        this.goals.depositsSince(userId, parseISODate(loadFrom)),
         settings.dailyBudgetCents === null
           ? this.transactions.averageDailyExpense(userId, parseISODate(today), 90)
           : Promise.resolve(settings.dailyBudgetCents),

@@ -16,7 +16,7 @@ export function Chip({ label, selected = false, dotColor, dashed = false, onClic
       onClick={onClick}
       aria-pressed={selected}
       className={clsx(
-        'inline-flex items-center gap-[7px] rounded-[14px] px-[13px] py-[9px] text-[13px] font-medium transition-colors',
+        'inline-flex shrink-0 items-center gap-[7px] rounded-[14px] px-[13px] py-[9px] text-[13px] font-medium whitespace-nowrap transition-colors',
         dashed
           ? 'border border-dashed border-pebble bg-transparent text-soft hover:bg-card'
           : selected
