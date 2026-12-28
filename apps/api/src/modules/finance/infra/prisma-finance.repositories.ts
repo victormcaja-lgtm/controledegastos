@@ -61,6 +61,7 @@ export class PrismaCategoryRepository implements CategoryRepository {
     name: string;
     color: string;
     kind: CategoryRecord['kind'];
+    parentId?: string | null;
   }) {
     return this.db.category.create({ data }) as Promise<CategoryRecord>;
   }
@@ -179,7 +180,13 @@ export class PrismaTransactionRepository implements TransactionRepository {
   async update(
     userId: string,
     id: string,
-    data: { categoryId?: string; amountCents?: number; occurredOn?: Date; note?: string | null },
+    data: {
+      type?: TransactionRecord['type'];
+      categoryId?: string;
+      amountCents?: number;
+      occurredOn?: Date;
+      note?: string | null;
+    },
   ) {
     const result = await this.db.transaction.updateMany({ where: { id, userId }, data });
     if (result.count === 0) throw new NotFoundError('Lançamento');

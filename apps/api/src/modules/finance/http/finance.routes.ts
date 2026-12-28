@@ -48,6 +48,7 @@ import {
   updateIncomeRequestSchema,
   updateSettingsRequestSchema,
   updateTransactionRequestSchema,
+  resetFinanceRequestSchema,
 } from '@grana/shared';
 import type { Container } from '../../../container.js';
 
@@ -202,6 +203,23 @@ export function financeRoutes(container: Container): FastifyPluginAsyncZod {
       },
     );
 
+    route.post(
+      '/finance/reset',
+      {
+        schema: {
+          tags: ['Ajustes'],
+          summary: 'Recomeçar do zero: apaga todo o financeiro da conta (sem volta)',
+          security: [{ bearerAuth: [] }],
+          body: resetFinanceRequestSchema,
+          response: { 204: z.null(), 400: apiErrorSchema },
+        },
+      },
+      async (request, reply) => {
+        await container.categories.resetFinance.execute(request.actor.userId);
+        return reply.status(204).send(null);
+      },
+    );
+
     /* ──────────────────────── Lançamentos ──────────────────────── */
 
     route.get(
@@ -243,6 +261,21 @@ export function financeRoutes(container: Container): FastifyPluginAsyncZod {
         reply
           .status(201)
           .send(await container.transactions.create.execute(request.actor.userId, request.body)),
+    );
+
+    route.get(
+      '/transactions/:id',
+      {
+        schema: {
+          tags: ['Lançamentos'],
+          summary: 'Um lançamento (para editar)',
+          security: [{ bearerAuth: [] }],
+          params: paramsSchema,
+          response: { 200: transactionSchema, 404: apiErrorSchema },
+        },
+      },
+      async (request) =>
+        container.transactions.get.execute(request.actor.userId, request.params.id),
     );
 
     route.patch(

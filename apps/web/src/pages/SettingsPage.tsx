@@ -4,7 +4,9 @@ import { useForm } from 'react-hook-form';
 import {
   formatMoney,
   parseBRLToCents,
+  RESET_FINANCE_CONFIRMATION,
   type BooleanSettingKey,
+  type CategoryDTO,
   type CategoryKind,
   type SettingsDTO,
 } from '@grana/shared';
@@ -27,12 +29,14 @@ import {
   useIncomes,
   useSettings,
   useUpdateCategory,
+  useResetFinance,
   useUpdateSettings,
 } from '@/application/hooks/queries';
 import { useAuthStore } from '@/application/auth/auth.store';
 import { useToast } from '@/application/toast/ToastProvider';
 import { ApiRequestError } from '@/infra/http/api-client';
 import { localTodayISO } from '@/application/dates';
+import { groupCategories } from '@/application/categories';
 import { features } from '@/config/env';
 
 const TOGGLES: Array<{ key: BooleanSettingKey; title: string; description: string }> = [
@@ -95,9 +99,11 @@ export function SettingsPage() {
     register: registerCategory,
     handleSubmit: handleSubmitCategory,
     reset: resetCategory,
-  } = useForm<{ name: string; kind: CategoryKind }>({
-    defaultValues: { name: '', kind: 'EXPENSE' },
+  } = useForm<{ name: string; kind: CategoryKind; parentId: string }>({
+    defaultValues: { name: '', kind: 'EXPENSE', parentId: '' },
   });
+  // O grupo oferecido depende do tipo escolhido no formulário.
+  const [newCategoryKind, setNewCategoryKind] = useState<CategoryKind>('EXPENSE');
 
   const onSubmit = handleSubmit(async (values) => {
     try {
@@ -116,9 +122,14 @@ export function SettingsPage() {
 
   const onSubmitCategory = handleSubmitCategory(async (values) => {
     try {
-      await createCategory.mutateAsync({ name: values.name, kind: values.kind });
+      await createCategory.mutateAsync({
+        name: values.name,
+        kind: values.kind,
+        ...(values.parentId ? { parentId: values.parentId } : {}),
+      });
       show('Categoria cadastrada');
       resetCategory();
+      setNewCategoryKind('EXPENSE');
       setCategoryFormOpen(false);
     } catch (error) {
       showError(error instanceof ApiRequestError ? error.message : 'Não deu para cadastrar.');
@@ -216,46 +227,32 @@ export function SettingsPage() {
       <Card className="mt-3.5">
         <SectionHeader title="Categorias" aside={`${categories?.length ?? 0} cadastradas`} />
 
-        <ul className="mt-2">
-          {(categories ?? []).map((category) => (
-            <li
-              key={category.id}
-              className="flex items-center gap-3 border-b border-line-soft py-3 last:border-0"
-            >
-              <span
-                aria-hidden
-                className="size-2.5 shrink-0 rounded-full"
-                style={{ background: category.color }}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{category.name}</p>
-                <p className="text-[11.5px] text-muted">
-                  {category.kind === 'EXPENSE' ? 'despesa' : 'receita'}
-                </p>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void archiveCategory(category.id, category.name)}
-                  className="text-[12.5px] font-medium text-soft transition-colors hover:text-ink"
-                >
-                  arquivar
-                </button>
-                {!category.isSystem && (
-                  <button
-                    type="button"
-                    aria-label={`Excluir ${category.name}`}
-                    onClick={() => setCategoryToDelete(category.id)}
-                    className="px-1 text-muted transition-colors hover:text-clay"
-                  >
-                    ×
-                  </button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        {(['INCOME', 'EXPENSE'] as const).map((kind) => (
+          <div key={kind} className="mt-3">
+            <p className="text-[11.5px] font-semibold tracking-wide text-muted uppercase">
+              {kind === 'INCOME' ? 'Entradas' : 'Saídas'}
+            </p>
+            <ul className="mt-1">
+              {groupCategories(categories ?? [], kind).flatMap((group) => [
+                <CategoryRow
+                  key={group.category.id}
+                  category={group.category}
+                  onArchive={() => void archiveCategory(group.category.id, group.category.name)}
+                  onDelete={() => setCategoryToDelete(group.category.id)}
+                />,
+                ...group.children.map((child) => (
+                  <CategoryRow
+                    key={child.id}
+                    category={child}
+                    nested
+                    onArchive={() => void archiveCategory(child.id, child.name)}
+                    onDelete={() => setCategoryToDelete(child.id)}
+                  />
+                )),
+              ])}
+            </ul>
+          </div>
+        ))}
 
         <button
           type="button"
@@ -272,11 +269,26 @@ export function SettingsPage() {
             </FormField>
             <FormField label="Tipo">
               <select
-                {...registerCategory('kind')}
+                {...registerCategory('kind', {
+                  onChange: (event) => setNewCategoryKind(event.target.value as CategoryKind),
+                })}
                 className="h-11 w-full rounded-xl border border-line bg-card px-3 text-sm"
               >
-                <option value="EXPENSE">Despesa</option>
-                <option value="INCOME">Receita</option>
+                <option value="EXPENSE">Saída</option>
+                <option value="INCOME">Entrada</option>
+              </select>
+            </FormField>
+            <FormField label="Dentro de" hint="Ex.: um novo gasto fixo vai dentro de Gastos fixos.">
+              <select
+                {...registerCategory('parentId')}
+                className="h-11 w-full rounded-xl border border-line bg-card px-3 text-sm"
+              >
+                <option value="">Nenhum (categoria principal)</option>
+                {groupCategories(categories ?? [], newCategoryKind).map((group) => (
+                  <option key={group.category.id} value={group.category.id}>
+                    {group.category.name}
+                  </option>
+                ))}
               </select>
             </FormField>
             <Button type="submit" fullWidth loading={createCategory.isPending}>
@@ -309,6 +321,8 @@ export function SettingsPage() {
           ))}
         </ul>
       </Card>
+
+      {features.saldoFuturo && <ResetFinanceCard />}
 
       <Card className="mt-3.5">
         <SectionHeader title="Conta" />
@@ -442,6 +456,115 @@ function OpeningBalanceCard({ settings }: { settings: SettingsDTO }) {
           Salvar saldo
         </Button>
       </form>
+    </Card>
+  );
+}
+
+function CategoryRow({
+  category,
+  nested = false,
+  onArchive,
+  onDelete,
+}: {
+  category: CategoryDTO;
+  nested?: boolean;
+  onArchive: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <li
+      className={`flex items-center gap-3 border-b border-line-soft py-2.5 last:border-0 ${
+        nested ? 'pl-5' : ''
+      }`}
+    >
+      <span
+        aria-hidden
+        className="size-2.5 shrink-0 rounded-full"
+        style={{ background: category.color }}
+      />
+      <p className={`min-w-0 flex-1 truncate text-sm ${nested ? '' : 'font-medium'}`}>
+        {category.name}
+      </p>
+      <div className="flex shrink-0 items-center gap-3">
+        <button
+          type="button"
+          onClick={onArchive}
+          className="text-[12.5px] font-medium text-soft transition-colors hover:text-ink"
+        >
+          arquivar
+        </button>
+        {!category.isSystem && (
+          <button
+            type="button"
+            aria-label={`Excluir ${category.name}`}
+            onClick={onDelete}
+            className="px-1 text-muted transition-colors hover:text-clay"
+          >
+            ×
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** Recomeçar do zero: apaga todo o financeiro desta conta. Exige digitar a palavra. */
+function ResetFinanceCard() {
+  const { show, showError } = useToast();
+  const resetFinance = useResetFinance();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+
+  return (
+    <Card className="mt-3.5 border-clay/40">
+      <SectionHeader title="Recomeçar do zero" />
+      <p className="mt-1 text-[12.5px] leading-relaxed text-soft">
+        Apaga <strong>todos</strong> os seus lançamentos, categorias, contas fixas, entradas, cartões,
+        metas, parcelas e o saldo inicial, e recria as categorias padrão. Seu login continua. Não dá
+        para desfazer.
+      </p>
+      {!open ? (
+        <Button variant="secondary" className="mt-3" onClick={() => setOpen(true)}>
+          Quero recomeçar do zero
+        </Button>
+      ) : (
+        <form
+          className="mt-3 flex flex-col gap-2"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            try {
+              await resetFinance.mutateAsync();
+              show('Pronto. Tudo zerado — comece informando seu saldo na tela inicial.');
+              setOpen(false);
+              setTyped('');
+            } catch (error) {
+              showError(error instanceof ApiRequestError ? error.message : 'Não deu para apagar.');
+            }
+          }}
+        >
+          <FormField label={`Digite ${RESET_FINANCE_CONFIRMATION} para confirmar`}>
+            <Input
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              autoComplete="off"
+            />
+          </FormField>
+          <div className="flex gap-2">
+            <Button variant="secondary" fullWidth onClick={() => setOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              fullWidth
+              disabled={typed !== RESET_FINANCE_CONFIRMATION}
+              loading={resetFinance.isPending}
+            >
+              Apagar tudo
+            </Button>
+          </div>
+        </form>
+      )}
     </Card>
   );
 }

@@ -21,6 +21,7 @@ import type {
   UpdateGoalRequest,
   UpdateIncomeRequest,
   UpdateSettingsRequest,
+  UpdateTransactionRequest,
   UpdateUserRequest,
 } from '@grana/shared';
 import { granaGateway } from '@/infra/http/grana.gateway';
@@ -38,6 +39,7 @@ export const queryKeys = {
   categoryReport: (month: MonthRef) => ['report', 'categories', month] as const,
   categories: () => ['categories'] as const,
   transactions: (query: Partial<ListTransactionsQuery>) => ['transactions', query] as const,
+  transaction: (id: string) => ['transactions', 'one', id] as const,
   bills: (month: MonthRef) => ['bills', month] as const,
   incomes: () => ['incomes'] as const,
   debts: () => ['debts'] as const,
@@ -91,6 +93,14 @@ export function useTransactions(query: Partial<ListTransactionsQuery>) {
   return useQuery({
     queryKey: queryKeys.transactions(query),
     queryFn: () => granaGateway.listTransactions(query),
+  });
+}
+
+export function useTransaction(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.transaction(id ?? ''),
+    queryFn: () => granaGateway.getTransaction(id!),
+    enabled: id !== null,
   });
 }
 
@@ -164,6 +174,24 @@ export function useCreateTransaction() {
   return useMutation({
     mutationFn: (data: CreateTransactionRequest) => granaGateway.createTransaction(data),
     onSuccess: () => invalidateMoney(client),
+  });
+}
+
+export function useUpdateTransaction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: UpdateTransactionRequest }) =>
+      granaGateway.updateTransaction(id, data),
+    onSuccess: () => invalidateMoney(client),
+  });
+}
+
+/** Recomeçar do zero: tudo que estava em cache deixa de valer. */
+export function useResetFinance() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => granaGateway.resetFinance(),
+    onSuccess: () => client.invalidateQueries(),
   });
 }
 

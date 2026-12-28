@@ -1,7 +1,7 @@
 import type { CategoryDTO, CreateCategoryRequest, UpdateCategoryRequest } from '@grana/shared';
 import { colorForIndex } from '@grana/shared';
 import { BusinessRuleError, ConflictError, NotFoundError } from '../../../shared/domain/errors.js';
-import type { CategoryRepository } from '../domain/ports.js';
+import type { CategoryRepository, FinanceResetter } from '../domain/ports.js';
 import { toCategoryDTO } from '../infra/finance.mappers.js';
 
 export class ListCategoriesUseCase {
@@ -20,12 +20,24 @@ export class CreateCategoryUseCase {
     const existing = await this.categories.findByName(userId, data.name, data.kind);
     if (existing) throw new ConflictError('Você já tem uma categoria com esse nome.');
 
+    if (data.parentId) {
+      const parent = await this.categories.findById(userId, data.parentId);
+      if (!parent) throw new NotFoundError('Grupo');
+      if (parent.parentId) {
+        throw new BusinessRuleError('Um item não pode ter outros itens dentro. Escolha um grupo.');
+      }
+      if (parent.kind !== data.kind) {
+        throw new BusinessRuleError('O item precisa ser do mesmo tipo (entrada ou saída) do grupo.');
+      }
+    }
+
     const total = (await this.categories.listByUser(userId, { includeArchived: true })).length;
     const created = await this.categories.create({
       userId,
       name: data.name,
       kind: data.kind,
       color: data.color ?? colorForIndex(total),
+      parentId: data.parentId ?? null,
     });
     return toCategoryDTO(created);
   }
@@ -74,5 +86,17 @@ export class DeleteCategoryUseCase {
     }
 
     await this.categories.delete(userId, id);
+  }
+}
+
+/**
+ * Recomeçar do zero. Destrutivo e sem volta — por isso a confirmação digitada
+ * é validada no contrato e o trabalho fica numa transação única do repositório.
+ */
+export class ResetFinanceUseCase {
+  constructor(private readonly resetter: FinanceResetter) {}
+
+  async execute(userId: string): Promise<void> {
+    await this.resetter.reset(userId);
   }
 }

@@ -35,17 +35,22 @@ import {
   PrismaSettingsRepository,
   PrismaTransactionRepository,
 } from './modules/finance/infra/prisma-finance.repositories.js';
-import { PrismaWorkspaceProvisioner } from './modules/finance/infra/prisma-workspace-provisioner.js';
+import {
+  PrismaFinanceResetter,
+  PrismaWorkspaceProvisioner,
+} from './modules/finance/infra/prisma-workspace-provisioner.js';
 
 import {
   CreateCategoryUseCase,
   DeleteCategoryUseCase,
   ListCategoriesUseCase,
+  ResetFinanceUseCase,
   UpdateCategoryUseCase,
 } from './modules/finance/application/categories.usecases.js';
 import {
   CreateTransactionUseCase,
   DeleteTransactionUseCase,
+  GetTransactionUseCase,
   ListTransactionsUseCase,
   UpdateTransactionUseCase,
 } from './modules/finance/application/transactions.usecases.js';
@@ -177,9 +182,11 @@ export function buildContainer(app: FastifyInstance) {
       create: new CreateCategoryUseCase(categoryRepository),
       update: new UpdateCategoryUseCase(categoryRepository),
       remove: new DeleteCategoryUseCase(categoryRepository),
+      resetFinance: new ResetFinanceUseCase(new PrismaFinanceResetter(prisma)),
     },
     transactions: {
       list: new ListTransactionsUseCase(transactionRepository),
+      get: new GetTransactionUseCase(transactionRepository),
       create: new CreateTransactionUseCase(transactionRepository, categoryRepository),
       update: new UpdateTransactionUseCase(transactionRepository, categoryRepository),
       remove: new DeleteTransactionUseCase(transactionRepository),

@@ -152,6 +152,10 @@ model Category {
   /// Categorias criadas no onboarding. Não podem ser apagadas, só arquivadas.
   isSystem   Boolean      @default(false)
   archivedAt DateTime?
+  /// Grupo (ex.: "Gastos fixos" → Seguro, Internet). Só dois níveis: um grupo não tem pai.
+  parentId   String?
+  parent     Category?    @relation("CategoryGroup", fields: [parentId], references: [id], onDelete: SetNull)
+  children   Category[]   @relation("CategoryGroup")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -162,6 +166,7 @@ model Category {
 
   @@unique([userId, name, kind])
   @@index([userId, kind])
+  @@index([parentId])
   @@map("categories")
 }
 

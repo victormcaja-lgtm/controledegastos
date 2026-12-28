@@ -131,21 +131,36 @@ export class UpdateTransactionUseCase {
     const transaction = await this.transactions.findById(userId, id);
     if (!transaction) throw new NotFoundError('Lançamento');
 
-    if (data.categoryId) {
-      const category = await this.categories.findById(userId, data.categoryId);
+    // Trocar o tipo (saída ↔ entrada) exige uma categoria do novo tipo.
+    const type = data.type ?? transaction.type;
+    if (data.categoryId || type !== transaction.type) {
+      const category = data.categoryId
+        ? await this.categories.findById(userId, data.categoryId)
+        : transaction.category;
       if (!category) throw new NotFoundError('Categoria');
-      if (category.kind !== transaction.type) {
+      if (category.kind !== type) {
         throw new BusinessRuleError('A categoria escolhida não combina com o tipo do lançamento.');
       }
     }
 
     const updated = await this.transactions.update(userId, id, {
+      ...(data.type !== undefined ? { type: data.type } : {}),
       ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
       ...(data.amountCents !== undefined ? { amountCents: data.amountCents } : {}),
       ...(data.occurredOn !== undefined ? { occurredOn: parseISODate(data.occurredOn) } : {}),
       ...(data.note !== undefined ? { note: data.note } : {}),
     });
     return toTransactionDTO(updated);
+  }
+}
+
+export class GetTransactionUseCase {
+  constructor(private readonly transactions: TransactionRepository) {}
+
+  async execute(userId: string, id: string): Promise<TransactionDTO> {
+    const transaction = await this.transactions.findById(userId, id);
+    if (!transaction) throw new NotFoundError('Lançamento');
+    return toTransactionDTO(transaction);
   }
 }
 

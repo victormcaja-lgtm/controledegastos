@@ -35,6 +35,7 @@ export function toCategoryDTO(record: CategoryRecord): CategoryDTO {
     kind: record.kind,
     isSystem: record.isSystem,
     archivedAt: record.archivedAt ? record.archivedAt.toISOString() : null,
+    parentId: record.parentId,
   };
 }
 

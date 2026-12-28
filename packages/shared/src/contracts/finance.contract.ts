@@ -22,6 +22,8 @@ export const categorySchema = z.object({
   kind: categoryKindSchema,
   isSystem: z.boolean(),
   archivedAt: z.string().nullable(),
+  /** Grupo ao qual a categoria pertence (ex.: Seguro → Gastos fixos); `null` = topo. */
+  parentId: z.string().nullable(),
 });
 export type CategoryDTO = z.infer<typeof categorySchema>;
 
@@ -29,6 +31,8 @@ export const createCategoryRequestSchema = z.object({
   name: nameSchema,
   color: colorSchema.optional(),
   kind: categoryKindSchema.default('EXPENSE'),
+  /** Cria a categoria dentro de um grupo (só dois níveis). */
+  parentId: idSchema.optional(),
 });
 export type CreateCategoryRequest = z.infer<typeof createCategoryRequestSchema>;
 
@@ -65,6 +69,7 @@ export type CreateTransactionRequest = z.infer<typeof createTransactionRequestSc
 
 export const updateTransactionRequestSchema = z
   .object({
+    type: entryTypeSchema.optional(),
     amountCents: centsSchema.optional(),
     categoryId: idSchema.optional(),
     occurredOn: isoDateSchema.optional(),
@@ -89,6 +94,15 @@ export const transactionDayGroupSchema = z.object({
   items: z.array(transactionSchema),
 });
 export type TransactionDayGroup = z.infer<typeof transactionDayGroupSchema>;
+
+/** Recomeçar do zero: apaga o financeiro da conta. A palavra digitada evita o clique acidental. */
+export const RESET_FINANCE_CONFIRMATION = 'APAGAR';
+export const resetFinanceRequestSchema = z.object({
+  confirm: z.literal(RESET_FINANCE_CONFIRMATION, {
+    error: `Digite ${RESET_FINANCE_CONFIRMATION} para confirmar.`,
+  }),
+});
+export type ResetFinanceRequest = z.infer<typeof resetFinanceRequestSchema>;
 
 /* ─────────────────────────── Contas fixas ───────────────────────────── */
 
