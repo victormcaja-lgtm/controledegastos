@@ -324,3 +324,83 @@ describe('dívidas viram contas com prazo', () => {
     expect(debts.json().debts).toHaveLength(0);
   });
 });
+
+describe('entradas fixas com "Recebi"', () => {
+  it('fica a receber até confirmar; confirmar duas vezes dá 409; apagar volta a pendente', async () => {
+    const income = await app.inject({
+      method: 'POST',
+      url: '/api/incomes',
+      headers: auth(userToken),
+      payload: { name: 'Salário', amountCents: 300_000, receiptDay: daysInMonth(MONTH) },
+    });
+    expect(income.statusCode).toBe(201);
+    const incomeId = income.json().id;
+
+    const before = await cashflow();
+    const pending = before.pendingIncomes.find(
+      (item: { incomeId: string }) => item.incomeId === incomeId,
+    );
+    expect(pending).toMatchObject({ month: MONTH, amountCents: 300_000 });
+
+    const confirmed = await app.inject({
+      method: 'POST',
+      url: `/api/incomes/${incomeId}/receipts`,
+      headers: auth(userToken),
+      payload: { month: MONTH, amountCents: 305_000, receivedOn: LAST },
+    });
+    expect(confirmed.statusCode).toBe(201);
+    expect(confirmed.json()).toMatchObject({
+      type: 'INCOME',
+      amountCents: 305_000,
+      note: 'Salário',
+    });
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/api/incomes/${incomeId}/receipts`,
+      headers: auth(userToken),
+      payload: { month: MONTH },
+    });
+    expect(again.statusCode).toBe(409);
+
+    const after = await cashflow();
+    expect(
+      after.pendingIncomes.some((item: { incomeId: string }) => item.incomeId === incomeId),
+    ).toBe(false);
+
+    await app.inject({
+      method: 'DELETE',
+      url: `/api/transactions/${confirmed.json().id}`,
+      headers: auth(userToken),
+    });
+    const undone = await cashflow();
+    expect(
+      undone.pendingIncomes.some((item: { incomeId: string }) => item.incomeId === incomeId),
+    ).toBe(true);
+  });
+});
+
+describe('painel do mês', () => {
+  it('traz o mês corrente com folga, valor por dia e termômetro; a margem é ajustável', async () => {
+    const saved = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      headers: auth(userToken),
+      payload: { comfortMarginPercent: 35 },
+    });
+    expect(saved.json().comfortMarginPercent).toBe(35);
+
+    const body = await cashflow();
+    const month = body.currentMonth;
+    expect(month.month).toBe(MONTH);
+    expect(month.daysLeft).toBe(1);
+    expect(month.freeCents).toBe(
+      body.todayBalanceCents + month.expectedIncomeCents - month.obligationsCents,
+    );
+    expect(month.dailyAllowanceCents).toBe(
+      Math.max(0, Math.floor(month.freeCents / month.daysLeft)),
+    );
+    expect(['GREEN', 'YELLOW', 'RED']).toContain(month.status);
+    expect(body.months[0]).toHaveProperty('status');
+  });
+});

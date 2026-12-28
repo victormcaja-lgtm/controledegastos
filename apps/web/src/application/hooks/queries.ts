@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
+  ConfirmIncomeRequest,
   ConvertDebtRequest,
   CreateCardPurchaseRequest,
   CreateCardRequest,
@@ -371,6 +372,16 @@ export function useUpdateIncome() {
       void client.invalidateQueries({ queryKey: queryKeys.incomes() });
       invalidateMoney(client);
     },
+  });
+}
+
+/** "Recebi": confirma a entrada fixa de um mês. */
+export function useConfirmIncome() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: ConfirmIncomeRequest }) =>
+      granaGateway.confirmIncome(id, data),
+    onSuccess: () => invalidateMoney(client),
   });
 }
 

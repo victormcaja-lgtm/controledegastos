@@ -136,6 +136,10 @@ model UserSettings {
   openingDate         DateTime? @db.Date
   /// Gasto médio diário definido pelo usuário; `null` = calcular pelo histórico.
   dailyBudgetCents    Int?
+  /// Entradas fixas que vencem a partir desta data precisam de "Recebi"; antes dela, contam como recebidas.
+  incomesConfirmedSince DateTime @default(now()) @db.Date
+  /// Termômetro: folga mínima (em % das entradas do mês) para ficar verde.
+  comfortMarginPercent  Int      @default(20)
 
   updatedAt DateTime @updatedAt
 
@@ -182,10 +186,15 @@ model Transaction {
   note        String?   @db.VarChar(140)
   /// Preenchido quando o lançamento nasceu da baixa de uma conta fixa.
   billId      String?
+  /// "Recebi" de uma entrada fixa: qual entrada e de qual competência (dia 1 do mês).
+  incomeId    String?
+  income      Income?   @relation(fields: [incomeId], references: [id], onDelete: SetNull)
+  incomeMonth DateTime? @db.Date
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([incomeId, incomeMonth])
   @@index([userId, occurredOn])
   @@index([userId, categoryId])
   @@map("transactions")
@@ -248,6 +257,8 @@ model Income {
   amountCents Int
   receiptDay  Int
   active      Boolean @default(true)
+
+  receipts Transaction[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

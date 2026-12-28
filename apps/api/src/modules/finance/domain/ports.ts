@@ -22,6 +22,9 @@ export interface TransactionRecord {
   note: string | null;
   createdAt: Date;
   category: Pick<CategoryRecord, 'id' | 'name' | 'color' | 'kind'>;
+  /** Preenchidos quando o lançamento é o "Recebi" de uma entrada fixa. */
+  incomeId?: string | null;
+  incomeMonth?: Date | null;
 }
 
 export interface BillRecord {
@@ -74,6 +77,9 @@ export interface SettingsRecord {
   /** YYYY-MM-DD ou `null` (saldo futuro não configurado). */
   openingDate: string | null;
   dailyBudgetCents: number | null;
+  comfortMarginPercent: number;
+  /** YYYY-MM-DD: entradas que vencem antes disso contam como recebidas sem "Recebi". */
+  incomesConfirmedSince: string;
 }
 
 export type BillPaymentStatus = 'PAID' | 'WAIVED';
@@ -156,7 +162,11 @@ export interface TransactionRepository {
     occurredOn: Date;
     note?: string | null;
     billId?: string | null;
+    incomeId?: string | null;
+    incomeMonth?: Date | null;
   }): Promise<TransactionRecord>;
+  /** O "Recebi" de uma entrada numa competência, se existir. */
+  findIncomeReceipt(userId: string, incomeId: string, month: Date): Promise<TransactionRecord | null>;
   update(
     userId: string,
     id: string,

@@ -56,6 +56,10 @@ competência, `PAID`/`WAIVED`), `incomes`, `debts`, `goals` + `goal_deposits`, `
 | D5  | Termômetro     | Verde ≥ 20% de folga sobre as entradas do mês, amarelo 0–20%, vermelho < 0; limite ajustável em Ajustes                                                                                                                                                |
 | D6  | Entrega        | Um PR por fase, merge no `main` (produção) quando o CI passar                                                                                                                                                                                          |
 
+**Ajuste na execução (28/12):** as fases 2 e 3 foram num PR só. As duas mudam os mesmos arquivos do
+saldo futuro (`cashflow.calculator.ts`, contrato e loader) e separá-las exigiria commits artificiais.
+A data de corte do "Recebi" é o dia da migração nas contas existentes e o dia da criação nas novas.
+
 **Categorias novas (padrão de toda conta nova e de quem recomeça do zero)**
 
 - Entradas: **Entrada fixa**, **Entrada variável**
@@ -171,12 +175,12 @@ Verificado quando: `flutter analyze` e `flutter test` verdes + capturas de tela 
 
 ## 6. Progresso
 
-| Fase                      | Status       |
-| ------------------------- | ------------ |
-| 1 Categorias e lançamento | feito (PR da fase 1) |
-| 2 Receitas confirmadas    | —            |
-| 3 Painel e termômetro     | —            |
-| 4 Previsão mensal         | —            |
-| 5 Gastos                  | —            |
-| 6 Navegação               | —            |
-| 7 Flutter                 | —            |
+| Fase                      | Status     |
+| ------------------------- | ---------- |
+| 1 Categorias e lançamento | feito (#7) |
+| 2 Receitas confirmadas    | —          |
+| 3 Painel e termômetro     | —          |
+| 4 Previsão mensal         | —          |
+| 5 Gastos                  | —          |
+| 6 Navegação               | —          |
+| 7 Flutter                 | —          |

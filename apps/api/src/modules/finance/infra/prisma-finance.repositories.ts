@@ -161,6 +161,8 @@ export class PrismaTransactionRepository implements TransactionRepository {
     occurredOn: Date;
     note?: string | null;
     billId?: string | null;
+    incomeId?: string | null;
+    incomeMonth?: Date | null;
   }) {
     const created = await this.db.transaction.create({
       data: {
@@ -171,6 +173,8 @@ export class PrismaTransactionRepository implements TransactionRepository {
         occurredOn: data.occurredOn,
         note: data.note ?? null,
         billId: data.billId ?? null,
+        incomeId: data.incomeId ?? null,
+        incomeMonth: data.incomeMonth ?? null,
       },
       include: { category: { select: CATEGORY_SELECT } },
     });
@@ -208,6 +212,14 @@ export class PrismaTransactionRepository implements TransactionRepository {
     });
 
     return Math.round((aggregate._sum.amountCents ?? 0) / months);
+  }
+
+  async findIncomeReceipt(userId: string, incomeId: string, month: Date) {
+    const found = await this.db.transaction.findFirst({
+      where: { userId, incomeId, incomeMonth: month },
+      include: { category: { select: CATEGORY_SELECT } },
+    });
+    return (found as unknown as TransactionRecord) ?? null;
   }
 
   async listBetween(userId: string, from: Date, to: Date) {
@@ -572,9 +584,15 @@ const DEFAULT_SETTINGS: SettingsRecord = {
   openingBalanceCents: 0,
   openingDate: null,
   dailyBudgetCents: null,
+  comfortMarginPercent: 20,
+  // Sem linha de ajustes: tudo o que venceu até hoje conta como recebido.
+  incomesConfirmedSince: new Date().toISOString().slice(0, 10),
 };
 
-type SettingsRow = Omit<SettingsRecord, 'openingDate'> & { openingDate: Date | null };
+type SettingsRow = Omit<SettingsRecord, 'openingDate' | 'incomesConfirmedSince'> & {
+  openingDate: Date | null;
+  incomesConfirmedSince: Date;
+};
 
 function toSettingsRecord(row: SettingsRow): SettingsRecord {
   return {
@@ -586,11 +604,14 @@ function toSettingsRecord(row: SettingsRow): SettingsRecord {
     openingBalanceCents: row.openingBalanceCents,
     openingDate: row.openingDate ? row.openingDate.toISOString().slice(0, 10) : null,
     dailyBudgetCents: row.dailyBudgetCents,
+    comfortMarginPercent: row.comfortMarginPercent,
+    incomesConfirmedSince: row.incomesConfirmedSince.toISOString().slice(0, 10),
   };
 }
 
 function toSettingsRow(data: Partial<SettingsRecord>) {
-  const { openingDate, ...rest } = data;
+  // A data de corte do "Recebi" só é definida pelo banco (padrão: dia da criação).
+  const { openingDate, incomesConfirmedSince: _ignored, ...rest } = data;
   return {
     ...rest,
     ...(openingDate !== undefined
@@ -604,7 +625,9 @@ export class PrismaSettingsRepository implements SettingsRepository {
 
   async get(userId: string): Promise<SettingsRecord> {
     const found = await this.db.userSettings.findUnique({ where: { userId } });
-    if (!found) return { ...DEFAULT_SETTINGS };
+    if (!found) {
+      return { ...DEFAULT_SETTINGS, incomesConfirmedSince: new Date().toISOString().slice(0, 10) };
+    }
     return toSettingsRecord(found);
   }
 

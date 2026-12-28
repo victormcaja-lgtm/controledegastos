@@ -18,6 +18,7 @@ const MAX_AHEAD_DAYS = 90;
 
 const KIND_LABEL: Partial<Record<CashflowEvent['kind'], string>> = {
   INCOME: 'entrada fixa',
+  INCOME_PENDING: 'a receber',
   BILL: 'conta fixa',
   BILL_OVERDUE: 'em atraso',
   CARD_INVOICE: 'fatura',

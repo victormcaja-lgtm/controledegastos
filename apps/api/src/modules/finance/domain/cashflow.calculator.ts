@@ -11,7 +11,11 @@ import {
   type CashflowEvent,
   type CashflowMonth,
   type MonthRef,
+  type CurrentMonthSummary,
+  type FinancialStatus,
   type OverdueBill,
+  type PendingIncome,
+  type PendingPayment,
 } from '@grana/shared';
 
 /**
@@ -43,6 +47,13 @@ export interface CashflowInput {
     label: string;
   }>;
   incomes: Array<{ id: string; name: string; amountCents: number; receiptDay: number }>;
+  /** "Recebi" já dados: entrada fixa + competência. O lançamento em si está em `transactions`. */
+  incomeReceipts?: Array<{ incomeId: string; month: MonthRef }>;
+  /**
+   * Entradas que vencem ANTES desta data contam como recebidas sem "Recebi"
+   * (comportamento antigo). Ausente = todas contam como recebidas.
+   */
+  incomesConfirmedSince?: string;
   /** Só contas ativas. */
   bills: BillScheduleInput[];
   billPayments: BillPaymentInput[];
@@ -57,6 +68,8 @@ export interface CashflowInput {
   dailyAverageCents: number;
   /** Eventos hipotéticos (compra simulada). */
   extraEvents?: Array<{ date: string; label: string; amountCents: number }>;
+  /** Termômetro: folga mínima (% das entradas do mês) para ficar verde. Padrão 20. */
+  comfortMarginPercent?: number;
 }
 
 export interface BillScheduleInput {
@@ -165,6 +178,54 @@ export function findOverdueBills(input: {
   return overdue.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
 }
 
+/* ──────────────────────── Entradas fixas ("Recebi") ─────────────────── */
+
+/**
+ * Entradas fixas que ainda esperam "Recebi" até o fim do mês corrente: as
+ * atrasadas (já deviam ter caído) e as que vencem até o último dia do mês.
+ * Só contam as que vencem a partir do saldo inicial e da data de corte.
+ */
+export function findPendingIncomes(input: {
+  today: string;
+  openingDate: string;
+  incomes: CashflowInput['incomes'];
+  incomeReceipts?: CashflowInput['incomeReceipts'];
+  incomesConfirmedSince?: string;
+}): PendingIncome[] {
+  if (!input.incomesConfirmedSince) return [];
+  const since =
+    input.incomesConfirmedSince > input.openingDate
+      ? input.incomesConfirmedSince
+      : input.openingDate;
+  const receipts = new Set(
+    (input.incomeReceipts ?? []).map((receipt) => paymentKey(receipt.incomeId, receipt.month)),
+  );
+  const lastDay = lastDayOfMonthISO(input.today);
+  const pending: PendingIncome[] = [];
+
+  for (
+    let month = monthRefFromISODate(since);
+    month <= monthRefFromISODate(input.today);
+    month = addMonths(month, 1)
+  ) {
+    for (const income of input.incomes) {
+      const date = isoDateFromMonthDay(month, income.receiptDay);
+      if (date < since || date > lastDay) continue;
+      if (receipts.has(paymentKey(income.id, month))) continue;
+      pending.push({
+        incomeId: income.id,
+        name: income.name,
+        month,
+        dueDate: date,
+        amountCents: income.amountCents,
+        late: date < input.today,
+      });
+    }
+  }
+
+  return pending.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0));
+}
+
 /* ─────────────────────────────── Projeção ───────────────────────────── */
 
 export function projectCashFlow(input: CashflowInput, from: string, to: string): Cashflow {
@@ -194,14 +255,27 @@ export function projectCashFlow(input: CashflowInput, from: string, to: string):
     });
   }
 
+  const pendingIncomes = findPendingIncomes(input);
+  const pendingKeys = new Set(pendingIncomes.map((item) => paymentKey(item.incomeId, item.month)));
+  const receipts = new Set(
+    (input.incomeReceipts ?? []).map((receipt) => paymentKey(receipt.incomeId, receipt.month)),
+  );
+  const confirmedSince = input.incomesConfirmedSince ?? '9999-12-31';
+
   for (let month = openingMonth; month <= endMonth; month = addMonths(month, 1)) {
     for (const income of input.incomes) {
       const date = isoDateFromMonthDay(month, income.receiptDay);
-      add(date, {
-        kind: 'INCOME',
-        label: income.name,
+      const key = paymentKey(income.id, month);
+      // Confirmada: o lançamento do "Recebi" já entra como TRANSACTION.
+      if (receipts.has(key)) continue;
+
+      const late = pendingKeys.has(key) && date < today;
+      add(late ? today : date, {
+        kind: late ? 'INCOME_PENDING' : 'INCOME',
+        label: late ? `${income.name} · a receber desde ${formatShortDate(date)}` : income.name,
         amountCents: income.amountCents,
-        projected: date > today,
+        // Antes da data de corte, conta como recebida no dia (como sempre foi).
+        projected: date < confirmedSince ? date > today : true,
         refId: income.id,
         month,
       });
@@ -342,6 +416,18 @@ export function projectCashFlow(input: CashflowInput, from: string, to: string):
   );
   const firstNegative = ahead.find((day) => day.balanceCents < 0) ?? null;
   const endOfMonthDay = allDays.find((day) => day.date === lastDayOfMonthISO(today));
+  const margin = input.comfortMarginPercent ?? DEFAULT_COMFORT_MARGIN;
+  const currentMonth = summarizeCurrentMonth({
+    days: allDays,
+    today,
+    todayBalanceCents: todayBalance,
+    overdueBills,
+    comfortMarginPercent: margin,
+  });
+  const months = summarizeMonths(allDays, input.openingBalanceCents, from, to, today, margin).map(
+    (month) =>
+      month.month === currentMonth.month ? { ...month, status: currentMonth.status } : month,
+  );
 
   return {
     configured: true,
@@ -355,8 +441,135 @@ export function projectCashFlow(input: CashflowInput, from: string, to: string):
     firstNegativeDate: firstNegative?.date ?? null,
     dailyAverageCents: input.dailyAverageCents,
     overdueBills,
+    pendingIncomes,
     days: visible,
-    months: summarizeMonths(allDays, input.openingBalanceCents, from, to, today),
+    months,
+    currentMonth,
+  };
+}
+
+/* ───────────────────── Painel: o mês corrente e o termômetro ────────── */
+
+export const DEFAULT_COMFORT_MARGIN = 20;
+
+/** Saídas que são compromisso (não a projeção do gasto médio nem simulação). */
+const OBLIGATION_KINDS = new Set<CashflowEvent['kind']>([
+  'BILL',
+  'BILL_OVERDUE',
+  'CARD_INVOICE',
+  'TRANSACTION',
+  'GOAL_DEPOSIT',
+]);
+
+/**
+ * Termômetro: vermelho quando o dinheiro não cobre o que está previsto
+ * (folga negativa ou saldo previsto abaixo de zero em algum dia); amarelo
+ * quando cobre com pouca margem; verde quando sobra dinheiro livre.
+ */
+export function thermometer(input: {
+  freeCents: number;
+  lowestCents: number;
+  incomeBaseCents: number;
+  comfortMarginPercent: number;
+}): FinancialStatus {
+  if (input.freeCents < 0 || input.lowestCents < 0) return 'RED';
+  const comfort = Math.round((input.incomeBaseCents * input.comfortMarginPercent) / 100);
+  return input.freeCents < comfort ? 'YELLOW' : 'GREEN';
+}
+
+/**
+ * O que a tela inicial mostra, com as regras do plano:
+ *  • folga = saldo de hoje + receitas previstas − obrigações até o fim do mês
+ *    (contas, atrasadas, faturas, lançamentos agendados; SEM o gasto médio);
+ *  • disponível por dia = folga ÷ dias restantes, contando hoje;
+ *  • fechamento = saldo previsto no último dia (COM o gasto médio).
+ */
+export function summarizeCurrentMonth(input: {
+  days: CashflowDay[];
+  today: string;
+  todayBalanceCents: number;
+  overdueBills: OverdueBill[];
+  comfortMarginPercent: number;
+}): CurrentMonthSummary {
+  const { today } = input;
+  const month = monthRefFromISODate(today);
+  const lastDay = lastDayOfMonthISO(today);
+  const inMonth = input.days.filter((day) => monthRefFromISODate(day.date) === month);
+
+  let incomeCents = 0;
+  let expenseCents = 0;
+  let savedCents = 0;
+  let expectedIncomeCents = 0;
+  let obligationsCents = 0;
+  const pending: PendingPayment[] = input.overdueBills.map((bill) => ({
+    kind: 'BILL',
+    refId: bill.billId,
+    month: bill.month,
+    name:
+      bill.totalInstallments === null
+        ? bill.name
+        : `${bill.name} ${bill.installmentNumber}/${bill.totalInstallments}`,
+    dueDate: bill.dueDate,
+    amountCents: bill.amountCents,
+    late: true,
+  }));
+
+  for (const day of inMonth) {
+    for (const event of day.events) {
+      if (!event.projected) {
+        if (event.kind === 'GOAL_DEPOSIT') savedCents -= event.amountCents;
+        else if (event.amountCents >= 0) incomeCents += event.amountCents;
+        else expenseCents -= event.amountCents;
+        continue;
+      }
+      if (day.date < today) continue;
+      if (event.amountCents > 0 && event.kind !== 'SIMULATION') {
+        expectedIncomeCents += event.amountCents;
+      } else if (event.amountCents < 0 && OBLIGATION_KINDS.has(event.kind)) {
+        obligationsCents -= event.amountCents;
+        if (event.kind === 'BILL' || event.kind === 'CARD_INVOICE') {
+          pending.push({
+            kind: event.kind,
+            refId: event.refId ?? '',
+            month: event.month ?? month,
+            name: event.label,
+            dueDate: day.date,
+            amountCents: -event.amountCents,
+            late: false,
+          });
+        }
+      }
+    }
+  }
+  // Atrasadas já estão nos eventos de hoje como BILL_OVERDUE (somadas acima).
+
+  const freeCents = input.todayBalanceCents + expectedIncomeCents - obligationsCents;
+  const daysLeft = diffDaysISO(today, lastDay) + 1;
+  const ahead = inMonth.filter((day) => day.date >= today);
+  const lowestCents = Math.min(...ahead.map((day) => day.balanceCents), input.todayBalanceCents);
+  const closingCents = inMonth.at(-1)?.balanceCents ?? input.todayBalanceCents;
+
+  return {
+    month,
+    label: monthLabel(month),
+    incomeCents,
+    expenseCents,
+    savedCents,
+    expectedIncomeCents,
+    obligationsCents,
+    freeCents,
+    daysLeft,
+    dailyAllowanceCents: Math.max(0, Math.floor(freeCents / daysLeft)),
+    closingCents,
+    status: thermometer({
+      freeCents,
+      lowestCents,
+      incomeBaseCents: incomeCents + expectedIncomeCents,
+      comfortMarginPercent: input.comfortMarginPercent,
+    }),
+    pendingPayments: pending.sort((a, b) =>
+      a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0,
+    ),
   };
 }
 
@@ -367,6 +580,7 @@ export function summarizeMonths(
   from: string,
   to: string,
   today: string,
+  comfortMarginPercent: number = DEFAULT_COMFORT_MARGIN,
 ): CashflowMonth[] {
   const fromMonth = monthRefFromISODate(from);
   const toMonth = monthRefFromISODate(to);
@@ -389,6 +603,9 @@ export function summarizeMonths(
         resultCents: 0,
         closingCents: previousBalance,
         closed: month < currentMonth,
+        pendingCents: 0,
+        lowestCents: previousBalance,
+        status: 'GREEN',
       };
       byMonth.set(month, summary);
     }
@@ -397,9 +614,24 @@ export function summarizeMonths(
       if (event.kind === 'GOAL_DEPOSIT') summary.savedCents -= event.amountCents;
       else if (event.amountCents >= 0) summary.inCents += event.amountCents;
       else summary.outCents -= event.amountCents;
+      if (
+        event.projected &&
+        (event.kind === 'BILL' || event.kind === 'BILL_OVERDUE' || event.kind === 'CARD_INVOICE')
+      ) {
+        summary.pendingCents -= event.amountCents;
+      }
     }
     summary.resultCents = summary.inCents - summary.outCents;
     summary.closingCents = day.balanceCents;
+    summary.lowestCents = Math.min(summary.lowestCents, day.balanceCents);
+    // Previsão do mês: vermelho se o saldo fica abaixo de zero em algum dia;
+    // amarelo se o mês consome quase tudo o que entra (ou mais, usando reserva).
+    summary.status =
+      summary.lowestCents < 0
+        ? 'RED'
+        : summary.resultCents < Math.round((summary.inCents * comfortMarginPercent) / 100)
+          ? 'YELLOW'
+          : 'GREEN';
     previousBalance = day.balanceCents;
   }
 

@@ -5,6 +5,7 @@ import type {
   CardPurchaseDTO,
   Cashflow,
   CashflowQuery,
+  ConfirmIncomeRequest,
   ConvertDebtRequest,
   CreateCardPurchaseRequest,
   CreateCardRequest,
@@ -141,6 +142,8 @@ export const granaGateway = {
   updateIncome: (id: string, data: UpdateIncomeRequest) =>
     api.patch<IncomeDTO>(`/api/incomes/${id}`, data),
   deleteIncome: (id: string) => api.delete<void>(`/api/incomes/${id}`),
+  confirmIncome: (id: string, data: ConfirmIncomeRequest) =>
+    api.post<TransactionDTO>(`/api/incomes/${id}/receipts`, data),
 
   /* ── Dívidas ── */
   debtsOverview: () => api.get<DebtOverview>('/api/debts'),
