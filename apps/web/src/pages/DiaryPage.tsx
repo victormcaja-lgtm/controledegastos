@@ -211,20 +211,33 @@ function DayCard({
                 key={`${event.kind}-${event.refId ?? 'x'}-${index}`}
                 className="flex items-center gap-3 border-b border-line-soft py-2.5 last:border-0"
               >
-                <div className="min-w-0 flex-1">
-                  <p
-                    className={clsx(
-                      'truncate text-sm font-medium',
-                      event.kind === 'BILL_OVERDUE' && 'text-clay',
-                    )}
+                {event.kind === 'TRANSACTION' && event.refId ? (
+                  <Link
+                    to={`/lancar?editar=${event.refId}`}
+                    aria-label={`Editar ${event.label}`}
+                    className="min-w-0 flex-1"
                   >
-                    {event.label}
-                  </p>
-                  <p className="text-[11px] text-muted">
-                    {event.projected ? 'previsto' : 'realizado'}
-                    {KIND_LABEL[event.kind] ? ` · ${KIND_LABEL[event.kind]}` : ''}
-                  </p>
-                </div>
+                    <p className="truncate text-sm font-medium">{event.label}</p>
+                    <p className="text-[11px] text-muted">
+                      {event.projected ? 'previsto' : 'realizado'} · toque para editar
+                    </p>
+                  </Link>
+                ) : (
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={clsx(
+                        'truncate text-sm font-medium',
+                        event.kind === 'BILL_OVERDUE' && 'text-clay',
+                      )}
+                    >
+                      {event.label}
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      {event.projected ? 'previsto' : 'realizado'}
+                      {KIND_LABEL[event.kind] ? ` · ${KIND_LABEL[event.kind]}` : ''}
+                    </p>
+                  </div>
+                )}
                 <Money
                   cents={event.amountCents}
                   hideCents={hideCents}

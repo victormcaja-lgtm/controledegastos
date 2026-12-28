@@ -10,6 +10,7 @@ export interface CategoryRecord {
   kind: CategoryKind;
   isSystem: boolean;
   archivedAt: Date | null;
+  parentId: string | null;
 }
 
 export interface TransactionRecord {
@@ -124,6 +125,7 @@ export interface CategoryRepository {
     name: string;
     color: string;
     kind: CategoryKind;
+    parentId?: string | null;
   }): Promise<CategoryRecord>;
   update(
     userId: string,
@@ -159,6 +161,7 @@ export interface TransactionRepository {
     userId: string,
     id: string,
     data: {
+      type?: EntryType;
       categoryId?: string;
       amountCents?: number;
       occurredOn?: Date;
@@ -314,4 +317,9 @@ export interface CardRepository {
     note: string | null;
   }): Promise<CardPurchaseRecord>;
   deletePurchase(userId: string, id: string): Promise<void>;
+}
+
+export interface FinanceResetter {
+  /** Apaga todo o financeiro da conta e recria as categorias padrão. */
+  reset(userId: string): Promise<void>;
 }

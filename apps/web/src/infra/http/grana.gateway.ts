@@ -49,6 +49,7 @@ import type {
   UpdateUserRequest,
   UserDTO,
 } from '@grana/shared';
+import { RESET_FINANCE_CONFIRMATION } from '@grana/shared';
 import { api, toQuery } from './api-client';
 
 export interface Paginated<T> {
@@ -97,6 +98,7 @@ export const granaGateway = {
     api.get<TransactionsPage>(`/api/transactions${toQuery(query as Record<string, string>)}`),
   createTransaction: (data: CreateTransactionRequest) =>
     api.post<TransactionDTO>('/api/transactions', data),
+  getTransaction: (id: string) => api.get<TransactionDTO>(`/api/transactions/${id}`),
   updateTransaction: (id: string, data: UpdateTransactionRequest) =>
     api.patch<TransactionDTO>(`/api/transactions/${id}`, data),
   deleteTransaction: (id: string) => api.delete<void>(`/api/transactions/${id}`),
@@ -157,6 +159,8 @@ export const granaGateway = {
     api.post<GoalDTO>(`/api/goals/${id}/deposits`, { amountCents }),
 
   /* ── Ajustes ── */
+  resetFinance: () =>
+    api.post<void>('/api/finance/reset', { confirm: RESET_FINANCE_CONFIRMATION }),
   settings: () => api.get<SettingsDTO>('/api/settings'),
   updateSettings: (data: UpdateSettingsRequest) => api.patch<SettingsDTO>('/api/settings', data),
 

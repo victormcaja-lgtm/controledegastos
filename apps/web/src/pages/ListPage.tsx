@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { categoryPath } from '@/application/categories';
 import { Money } from '@/components/atoms/Money';
 import { Chip } from '@/components/atoms/Chip';
 import { Spinner } from '@/components/atoms/Spinner';
@@ -15,6 +17,7 @@ import { useMonth } from '@/application/month/useMonth';
 import { useToast } from '@/application/toast/ToastProvider';
 
 export function ListPage() {
+  const navigate = useNavigate();
   const { month, setMonth } = useMonth();
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined);
   const [toDelete, setToDelete] = useState<string | null>(null);
@@ -73,9 +76,11 @@ export function ListPage() {
             >
               <header className="flex items-baseline justify-between">
                 <h2 className="font-display text-sm font-semibold">{group.label}</h2>
+                {/* `totalCents` da API soma saídas como positivo; aqui o sinal é o do saldo. */}
                 <Money
-                  cents={group.totalCents}
+                  cents={-group.totalCents}
                   hideCents={hideCents}
+                  signed
                   className="text-xs text-muted"
                 />
               </header>
@@ -91,16 +96,23 @@ export function ListPage() {
                       className="size-2.5 shrink-0 rounded-full"
                       style={{ background: item.category.color }}
                     />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{item.category.name}</p>
-                      {item.note && (
-                        <p className="truncate text-[11.5px] text-muted">{item.note}</p>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/lancar?editar=${item.id}`)}
+                      aria-label={`Editar ${item.note ?? item.category.name}`}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <p className="truncate text-sm font-medium">
+                        {item.note ?? item.category.name}
+                      </p>
+                      <p className="truncate text-[11.5px] text-muted">
+                        {categoryPath(item.category, categories ?? [])}
+                      </p>
+                    </button>
                     <Money
-                      cents={item.type === 'INCOME' ? -item.amountCents : item.amountCents}
+                      cents={item.type === 'INCOME' ? item.amountCents : -item.amountCents}
                       hideCents={hideCents}
-                      signed={item.type === 'INCOME'}
+                      signed
                       className={`font-display text-[15px] font-semibold ${
                         item.type === 'INCOME' ? 'text-green' : 'text-ink'
                       }`}
