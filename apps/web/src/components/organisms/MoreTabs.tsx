@@ -5,7 +5,7 @@ import { features } from '@/config/env';
 const TABS = [
   ...(features.saldoFuturo
     ? [
-        { to: '/resultado', label: 'Resultado', end: false },
+        { to: '/previsao', label: 'Previsão', end: false },
         { to: '/cartoes', label: 'Cartões', end: false },
       ]
     : []),

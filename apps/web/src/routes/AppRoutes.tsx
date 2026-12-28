@@ -22,7 +22,7 @@ import { CashflowHomePage } from '@/pages/CashflowHomePage';
 import { DiaryPage } from '@/pages/DiaryPage';
 import { SimulatePage } from '@/pages/SimulatePage';
 import { CardsPage } from '@/pages/CardsPage';
-import { ResultPage } from '@/pages/ResultPage';
+import { ForecastPage } from '@/pages/ForecastPage';
 import { features } from '@/config/env';
 
 /** Só entra quem tem sessão. Guarda a rota pretendida para voltar depois do login. */
@@ -101,7 +101,8 @@ export function AppRoutes() {
               <Route path="/diario" element={<DiaryPage />} />
               <Route path="/posso-comprar" element={<SimulatePage />} />
               <Route path="/cartoes" element={<CardsPage />} />
-              <Route path="/resultado" element={<ResultPage />} />
+              <Route path="/previsao" element={<ForecastPage />} />
+              <Route path="/resultado" element={<Navigate to="/previsao" replace />} />
             </>
           )}
         </Route>
