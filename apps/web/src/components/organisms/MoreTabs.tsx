@@ -2,18 +2,21 @@ import { NavLink } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { features } from '@/config/env';
 
-const TABS = [
-  ...(features.saldoFuturo
-    ? [
-        { to: '/previsao', label: 'Previsão', end: false },
-        { to: '/cartoes', label: 'Cartões', end: false },
-      ]
-    : []),
-  { to: '/mais', label: 'Categorias', end: true },
-  { to: '/parcelas', label: 'Parcelas', end: false },
-  { to: '/guardar', label: 'Guardar', end: false },
-  { to: '/ajustes', label: 'Ajustes', end: false },
-];
+const TABS = features.saldoFuturo
+  ? [
+      { to: '/mais', label: '‹ Mais', end: true },
+      { to: '/contas', label: 'Contas fixas', end: false },
+      { to: '/cartoes', label: 'Cartões', end: false },
+      { to: '/guardar', label: 'Metas', end: false },
+      { to: '/parcelas', label: 'Parcelas', end: false },
+      { to: '/ajustes', label: 'Ajustes', end: false },
+    ]
+  : [
+      { to: '/mais', label: 'Categorias', end: true },
+      { to: '/parcelas', label: 'Parcelas', end: false },
+      { to: '/guardar', label: 'Guardar', end: false },
+      { to: '/ajustes', label: 'Ajustes', end: false },
+    ];
 
 /** Sub-navegação das telas agrupadas em "Mais". */
 export function MoreTabs() {

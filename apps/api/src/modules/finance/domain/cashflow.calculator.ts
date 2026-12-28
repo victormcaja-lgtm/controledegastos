@@ -423,6 +423,7 @@ export function projectCashFlow(input: CashflowInput, from: string, to: string):
     todayBalanceCents: todayBalance,
     overdueBills,
     comfortMarginPercent: margin,
+    realized: realizedInMonth(input),
   });
   const months = summarizeMonths(allDays, input.openingBalanceCents, from, to, today, margin).map(
     (month) =>
@@ -449,6 +450,55 @@ export function projectCashFlow(input: CashflowInput, from: string, to: string):
 }
 
 /* ───────────────────── Painel: o mês corrente e o termômetro ────────── */
+
+/**
+ * Entradas, saídas e guardado que JÁ aconteceram no mês corrente, do dia 1 até
+ * hoje — inclusive antes do saldo inicial, para bater com o extrato do mês.
+ * Mesmas regras do saldo: conta paga no dia da baixa, fatura e entrada fixa
+ * presumida no dia em que vencem (até ontem), lançamentos até hoje.
+ */
+export function realizedInMonth(input: CashflowInput): {
+  incomeCents: number;
+  expenseCents: number;
+  savedCents: number;
+} {
+  const { today } = input;
+  const month = monthRefFromISODate(today);
+  const first = `${month}-01`;
+  const inRange = (date: string) => date >= first && date <= today;
+  const receipts = new Set(
+    (input.incomeReceipts ?? []).map((receipt) => paymentKey(receipt.incomeId, receipt.month)),
+  );
+  const confirmedSince = input.incomesConfirmedSince ?? '9999-12-31';
+
+  let incomeCents = 0;
+  let expenseCents = 0;
+  let savedCents = 0;
+
+  for (const transaction of input.transactions) {
+    if (!inRange(transaction.date)) continue;
+    if (transaction.type === 'INCOME') incomeCents += transaction.amountCents;
+    else expenseCents += transaction.amountCents;
+  }
+  for (const payment of input.billPayments) {
+    if (payment.status === 'PAID' && inRange(payment.paidOn)) expenseCents += payment.amountCents;
+  }
+  for (const invoice of input.cardInvoices) {
+    if (invoice.dueDate >= first && invoice.dueDate < today) expenseCents += invoice.totalCents;
+  }
+  for (const deposit of input.goalDeposits) {
+    if (inRange(deposit.date)) savedCents += deposit.amountCents;
+  }
+  for (const income of input.incomes) {
+    const date = isoDateFromMonthDay(month, income.receiptDay);
+    // Presumida recebida (antes da data de corte) e já no passado, sem "Recebi".
+    if (date < confirmedSince && date <= today && !receipts.has(paymentKey(income.id, month))) {
+      incomeCents += income.amountCents;
+    }
+  }
+
+  return { incomeCents, expenseCents, savedCents };
+}
 
 export const DEFAULT_COMFORT_MARGIN = 20;
 
@@ -490,6 +540,11 @@ export function summarizeCurrentMonth(input: {
   todayBalanceCents: number;
   overdueBills: OverdueBill[];
   comfortMarginPercent: number;
+  /**
+   * O que já aconteceu no mês inteiro, inclusive antes do saldo inicial (que só
+   * corta o SALDO, não o extrato do mês). Ausente = só os dias projetados.
+   */
+  realized?: { incomeCents: number; expenseCents: number; savedCents: number };
 }): CurrentMonthSummary {
   const { today } = input;
   const month = monthRefFromISODate(today);
@@ -542,6 +597,8 @@ export function summarizeCurrentMonth(input: {
     }
   }
   // Atrasadas já estão nos eventos de hoje como BILL_OVERDUE (somadas acima).
+
+  if (input.realized) ({ incomeCents, expenseCents, savedCents } = input.realized);
 
   const freeCents = input.todayBalanceCents + expectedIncomeCents - obligationsCents;
   const daysLeft = diffDaysISO(today, lastDay) + 1;

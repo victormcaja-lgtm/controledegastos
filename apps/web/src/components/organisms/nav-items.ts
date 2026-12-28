@@ -10,27 +10,37 @@ export interface NavItem {
 }
 
 /** Itens da navegação principal — compartilhados pela barra inferior (celular) e pelo topo (desktop). */
-export const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Início', glyph: '◍', end: true },
-  features.saldoFuturo
-    ? { to: '/diario', label: 'Diário', glyph: '≡', end: false }
-    : { to: '/lista', label: 'Lista', glyph: '≡', end: false },
-  { to: '/lancar', label: 'Lançar', glyph: '+', end: false, primary: true },
-  { to: '/contas', label: 'Contas', glyph: '▤', end: false },
-  { to: '/mais', label: 'Mais', glyph: '◔', end: false },
-];
+export const NAV_ITEMS: NavItem[] = features.saldoFuturo
+  ? [
+      { to: '/', label: 'Início', glyph: '◍', end: true },
+      { to: '/extrato', label: 'Extrato', glyph: '≡', end: false },
+      { to: '/lancar', label: 'Lançar', glyph: '+', end: false, primary: true },
+      { to: '/previsao', label: 'Previsão', glyph: '◷', end: false },
+      { to: '/gastos', label: 'Gastos', glyph: '▦', end: false },
+    ]
+  : [
+      { to: '/', label: 'Início', glyph: '◍', end: true },
+      { to: '/lista', label: 'Lista', glyph: '≡', end: false },
+      { to: '/lancar', label: 'Lançar', glyph: '+', end: false, primary: true },
+      { to: '/contas', label: 'Contas', glyph: '▤', end: false },
+      { to: '/mais', label: 'Mais', glyph: '◔', end: false },
+    ];
 
-const MORE_SECTION_PATHS = [
-  '/mais',
-  '/parcelas',
-  '/guardar',
-  '/ajustes',
-  '/cartoes',
-  '/resultado',
-  '/previsao',
-  '/gastos',
-  '/posso-comprar',
-];
+/** Com o saldo futuro, "Mais" sai da barra do celular: fica no topo da Home e no menu do desktop. */
+export const MORE_ITEM: NavItem = { to: '/mais', label: 'Mais', glyph: '☰', end: false };
+
+const MORE_SECTION_PATHS = features.saldoFuturo
+  ? [
+      '/mais',
+      '/parcelas',
+      '/guardar',
+      '/ajustes',
+      '/cartoes',
+      '/posso-comprar',
+      '/diario',
+      '/contas',
+    ]
+  : ['/mais', '/parcelas', '/guardar', '/ajustes'];
 
 /** "Mais" agrupa outras rotas (parcelas, guardar, ajustes) sob a mesma aba ativa. */
 export function isMoreSection(pathname: string): boolean {

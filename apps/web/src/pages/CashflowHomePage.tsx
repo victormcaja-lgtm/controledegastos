@@ -59,8 +59,11 @@ export function CashflowHomePage() {
     <div className="px-5 pt-[22px] pb-6">
       <div className="mb-4 flex items-baseline justify-between">
         <h1 className="font-display text-[22px] font-bold tracking-[-0.02em]">{month.label}</h1>
-        <Link to="/diario" className="text-[13px] font-medium text-green hover:underline">
-          ver diário
+        <Link
+          to="/mais"
+          className="rounded-full border border-line bg-card px-3 py-1.5 text-[13px] font-medium text-soft hover:bg-chip"
+        >
+          ☰ Mais
         </Link>
       </div>
 

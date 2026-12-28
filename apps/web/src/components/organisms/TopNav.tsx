@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { NAV_ITEMS, isMoreSection } from './nav-items';
+import { MORE_ITEM, NAV_ITEMS, isMoreSection } from './nav-items';
+import { features } from '@/config/env';
 import { Button } from '@/components/atoms/Button';
 import { useAuthStore } from '@/application/auth/auth.store';
 
@@ -17,7 +18,7 @@ export function TopNav() {
           <span className="font-display text-lg font-bold tracking-[-0.02em]">Grana</span>
 
           <nav aria-label="Navegação principal" className="flex items-center gap-1">
-            {NAV_ITEMS.map((item) => (
+            {(features.saldoFuturo ? [...NAV_ITEMS, MORE_ITEM] : NAV_ITEMS).map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end}>
                 {({ isActive }) => {
                   const active = isActive || (item.to === '/mais' && isMoreSection(pathname));
