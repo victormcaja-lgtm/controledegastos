@@ -65,6 +65,7 @@ class _BillsScreenState extends ConsumerState<BillsScreen> {
     return PageBody(
       onRefresh: reload,
       children: [
+        const MoreTabs(current: '/contas'),
         MonthSwitcher(
           month: _month,
           onChange: (m) => setState(() => _month = m),

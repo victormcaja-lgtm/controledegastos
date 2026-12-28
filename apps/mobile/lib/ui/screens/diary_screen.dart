@@ -19,6 +19,7 @@ const _maxAhead = 90;
 
 const _kindLabel = {
   'INCOME': 'entrada fixa',
+  'INCOME_PENDING': 'a receber',
   'BILL': 'conta fixa',
   'BILL_OVERDUE': 'em atraso',
   'CARD_INVOICE': 'fatura',

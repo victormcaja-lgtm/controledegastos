@@ -8,27 +8,27 @@ import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
-import '../balance_chart.dart';
-import '../overdue_bills.dart';
+import '../../core/css_color.dart';
+import '../month_widgets.dart';
 import '../widgets.dart';
 
-const _pastDays = 14;
-const _aheadDays = 60;
-
-/// Tela inicial do saldo futuro: quanto tenho HOJE, quanto vou ter no fim do
-/// mês e qual o dia mais apertado pela frente.
+/// Tela inicial: responde, nesta ordem, "estou tranquilo?", "quanto posso
+/// gastar hoje?", "quanto tenho?", "como fecho o mês?", "o que falta pagar?" e
+/// "onde estou gastando mais?" — espelho da Home do site.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final today = localTodayISO();
-    final range = (from: addDaysISO(today, -_pastDays), to: addDaysISO(today, _aheadDays));
+    final range = (from: '${today.substring(0, 7)}-01', to: lastDayOfMonthISO(today));
     final cashflow = ref.watch(cashflowProvider(range));
+    final spending = ref.watch(spendingReportProvider(today.substring(0, 7)));
     final hideCents = watchHideCents(ref);
 
     Future<void> reload() async {
       ref.invalidate(settingsProvider);
+      ref.invalidate(spendingReportProvider);
       return ref.refresh(cashflowProvider(range).future).then((_) {});
     }
 
@@ -38,8 +38,18 @@ class HomeScreen extends ConsumerWidget {
         AsyncBody<Cashflow>(
           value: cashflow,
           onRetry: reload,
-          builder: (data) => data.configured
-              ? _CashflowView(data: data, today: today, hideCents: hideCents)
+          builder: (data) => data.configured && data.currentMonth != null
+              ? _MonthView(
+                  data: data,
+                  month: data.currentMonth!,
+                  today: today,
+                  monthEnd: range.to,
+                  top: [
+                    for (final item in spending.value?.groups ?? const <SpendingItem>[])
+                      if (item.totalCents > 0) item,
+                  ].take(3).toList(),
+                  hideCents: hideCents,
+                )
               : _OpeningBalanceForm(today: today),
         ),
       ],
@@ -47,61 +57,104 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _CashflowView extends StatelessWidget {
-  const _CashflowView({required this.data, required this.today, required this.hideCents});
+class _MonthView extends StatelessWidget {
+  const _MonthView({
+    required this.data,
+    required this.month,
+    required this.today,
+    required this.monthEnd,
+    required this.top,
+    required this.hideCents,
+  });
 
   final Cashflow data;
+  final CurrentMonthSummary month;
   final String today;
+  final String monthEnd;
+  final List<SpendingItem> top;
   final bool hideCents;
 
   @override
   Widget build(BuildContext context) {
-    final weekEnd = addDaysISO(today, 7);
-    final upcoming = [
-      for (final day in data.days)
-        if (day.date.compareTo(today) > 0 && day.date.compareTo(weekEnd) <= 0)
-          for (final event in day.events)
-            if (event.kind != 'DAILY_AVERAGE') (date: day.date, event: event),
-    ];
-    final negativeToday = data.todayBalanceCents < 0;
-
+    final copy = statusCopy(month.status);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PageTitle('Seu saldo', trailing: LinkText('ver diário', onTap: () => context.go('/diario'))),
+        PageTitle(
+          month.label,
+          trailing: OutlinedButton.icon(
+            onPressed: () => context.go('/mais'),
+            icon: const Icon(Icons.menu_rounded, size: 18, color: GranaColors.soft),
+            label: Text(
+              'Mais',
+              style: body(size: 13, weight: FontWeight.w500, color: GranaColors.soft),
+            ),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: GranaColors.card,
+              side: const BorderSide(color: GranaColors.line),
+              shape: const StadiumBorder(),
+            ),
+          ),
+        ),
         GranaCard(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Tenho hoje', style: body(size: 13, color: GranaColors.muted)),
-              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      copy.title,
+                      style: display(size: 15, weight: FontWeight.w600, color: copy.color),
+                    ),
+                  ),
+                  Text('termômetro', style: body(size: 12, color: GranaColors.muted)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ThermometerBar(status: month.status),
+              const SizedBox(height: 8),
+              Text(copy.description, style: body(size: 12.5, color: GranaColors.soft, height: 1.45)),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Divider(height: 1, color: GranaColors.lineSoft),
+              ),
+              Text(
+                'VOCÊ PODE GASTAR',
+                style: body(size: 11.5, weight: FontWeight.w600, color: GranaColors.muted),
+              ),
+              const SizedBox(height: 2),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: MoneyText(
-                  data.todayBalanceCents,
-                  hideCents: hideCents,
-                  style: display(
-                    size: 44,
-                    weight: FontWeight.w700,
-                    letterSpacing: -1.5,
-                    height: 1.05,
-                    color: negativeToday ? GranaColors.clay : GranaColors.ink,
-                  ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    MoneyText(
+                      month.dailyAllowanceCents,
+                      hideCents: hideCents,
+                      style: display(
+                        size: 40,
+                        weight: FontWeight.w700,
+                        letterSpacing: -1.2,
+                        color: month.dailyAllowanceCents == 0 ? GranaColors.clay : GranaColors.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'por dia',
+                      style: display(size: 18, weight: FontWeight.w600, color: GranaColors.soft),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
-                data.firstNegativeDate != null
-                    ? 'Atenção: pelo previsto, o saldo fica negativo em ${shortDate(data.firstNegativeDate!)}.'
-                    : 'Pelo previsto, seu saldo não fica negativo nos próximos 60 dias.',
-                style: body(size: 13, color: data.firstNegativeDate != null ? GranaColors.clay : GranaColors.green),
-              ),
-              BalanceChart(
-                days: [for (final day in data.days) (date: day.date, balanceCents: day.balanceCents)],
-                today: today,
-                highlight: data.lowest,
+                '${month.daysLeft == 1 ? 'hoje é o último dia do mês' : 'até ${shortDate(monthEnd)} · faltam ${month.daysLeft} dias'}'
+                '${month.freeCents > 0 ? ' · livre no mês: ${formatMoney(month.freeCents, hideCents: hideCents)}' : ''}',
+                style: body(size: 12.5, color: GranaColors.muted),
               ),
             ],
           ),
@@ -109,22 +162,39 @@ class _CashflowView extends StatelessWidget {
         gap14,
         Row(
           children: [
-            StatCard(label: 'No fim do mês', cents: data.endOfMonthCents, hideCents: hideCents),
+            _Stat(label: 'Saldo atual', cents: data.todayBalanceCents, hideCents: hideCents),
             const SizedBox(width: 12),
-            StatCard(
-              label: data.lowest != null ? 'Menor saldo (${shortDate(data.lowest!.date)})' : 'Menor saldo',
-              cents: data.lowest?.balanceCents ?? data.todayBalanceCents,
+            _Stat(label: 'Fecha o mês com', cents: month.closingCents, hideCents: hideCents, hint: 'previsto'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            _Stat(
+              label: 'Entrou no mês',
+              cents: month.incomeCents,
               hideCents: hideCents,
+              income: true,
+              hint: month.expectedIncomeCents > 0
+                  ? '+ ${formatMoney(month.expectedIncomeCents, hideCents: hideCents)} previsto'
+                  : null,
+            ),
+            const SizedBox(width: 12),
+            _Stat(
+              label: 'Saiu no mês',
+              cents: month.expenseCents,
+              hideCents: hideCents,
+              hint: month.obligationsCents > 0
+                  ? '+ ${formatMoney(month.obligationsCents, hideCents: hideCents)} a pagar'
+                  : null,
             ),
           ],
         ),
-        if (data.overdueBills.isNotEmpty) ...[
+        gap14,
+        PendingPaymentsCard(payments: month.pendingPayments, today: today, hideCents: hideCents),
+        if (data.pendingIncomes.isNotEmpty) ...[
           gap14,
-          OverdueBillsCard(
-            bills: data.overdueBills,
-            hideCents: hideCents,
-            description: 'Conta não paga não some: ela acumula e já está descontada da sua previsão.',
-          ),
+          PendingIncomesCard(incomes: data.pendingIncomes, hideCents: hideCents),
         ],
         gap14,
         GranaCard(
@@ -132,97 +202,100 @@ class _CashflowView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SectionHeader(
-                title: 'Próximos 7 dias',
-                aside: LinkText('posso comprar?', size: 12, onTap: () => context.go('/posso-comprar')),
+                title: 'Onde mais gastei',
+                aside: LinkText('ver tudo', size: 12, onTap: () => context.go('/gastos')),
               ),
-              if (upcoming.isEmpty)
+              if (top.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Text('Nada previsto para esta semana.', style: body(size: 13, color: GranaColors.muted)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Nenhum gasto lançado neste mês ainda.', style: body(size: 13, color: GranaColors.muted)),
                 )
               else
-                for (var i = 0; i < upcoming.length; i++)
-                  _UpcomingRow(
-                    date: upcoming[i].date,
-                    event: upcoming[i].event,
-                    today: today,
-                    hideCents: hideCents,
-                    last: i == upcoming.length - 1,
+                for (final item in top)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(item.name, style: body(size: 13, weight: FontWeight.w500)),
+                            ),
+                            Text(
+                              '${formatMoney(item.totalCents, hideCents: hideCents)} · ${item.percent}%',
+                              style: body(size: 13, color: GranaColors.soft),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        ProgressLine(
+                          percent: (item.totalCents / top.first.totalCents * 100).round().clamp(3, 100),
+                          height: 6,
+                          color: parseCssColor(item.color),
+                        ),
+                      ],
+                    ),
                   ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'A previsão considera entradas fixas, contas, faturas'
-                '${data.dailyAverageCents > 0 ? ' e um gasto médio de ${formatMoney(data.dailyAverageCents, hideCents: hideCents)} por dia' : ''}. ',
-                style: body(size: 12, color: GranaColors.muted, height: 1.45),
-              ),
-              LinkText('Ajustar', size: 12, onTap: () => context.go('/ajustes')),
-            ],
+        if (data.dailyAverageCents > 0) ...[
+          const SizedBox(height: 14),
+          Text(
+            'O fechamento previsto já desconta um gasto médio de '
+            '${formatMoney(data.dailyAverageCents, hideCents: hideCents)} por dia.',
+            style: body(size: 12, color: GranaColors.muted, height: 1.45),
           ),
-        ),
-        const SizedBox(height: 4),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: LinkText('ver o resumo do mês', size: 12, onTap: () => context.push('/mes')),
-        ),
+        ],
       ],
     );
   }
 }
 
-class _UpcomingRow extends StatelessWidget {
-  const _UpcomingRow({
-    required this.date,
-    required this.event,
-    required this.today,
-    required this.hideCents,
-    required this.last,
-  });
+class _Stat extends StatelessWidget {
+  const _Stat({required this.label, required this.cents, required this.hideCents, this.hint, this.income = false});
 
-  final String date;
-  final CashflowEvent event;
-  final String today;
+  final String label;
+  final int cents;
   final bool hideCents;
-  final bool last;
+  final String? hint;
+  final bool income;
 
   @override
-  Widget build(BuildContext context) {
-    final income = event.amountCents > 0;
-    return ListRow(
-      last: last,
-      child: Row(
-        children: [
-          DateBadge(day: date.substring(8, 10), month: date.substring(5, 7)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(event.label, overflow: TextOverflow.ellipsis, style: body(weight: FontWeight.w500)),
-                Text(dayLabel(date, today), style: body(size: 11.5, color: GranaColors.muted)),
-              ],
-            ),
+  Widget build(BuildContext context) => Expanded(
+        child: GranaCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: body(size: 12, color: GranaColors.muted)),
+              const SizedBox(height: 3),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: MoneyText(
+                  cents,
+                  hideCents: hideCents,
+                  style: display(
+                    size: 19,
+                    weight: FontWeight.w600,
+                    letterSpacing: -0.4,
+                    color: cents < 0
+                        ? GranaColors.clay
+                        : income
+                            ? GranaColors.green
+                            : GranaColors.ink,
+                  ),
+                ),
+              ),
+              if (hint != null) Text(hint!, style: body(size: 11, color: GranaColors.muted)),
+            ],
           ),
-          MoneyText(
-            event.amountCents,
-            hideCents: hideCents,
-            signed: income,
-            style: display(color: income ? GranaColors.green : GranaColors.ink),
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+      );
 }
 
-/// Primeiro acesso: sem saldo inicial não existe saldo futuro.
 class _OpeningBalanceForm extends ConsumerStatefulWidget {
   const _OpeningBalanceForm({required this.today});
 
@@ -269,7 +342,8 @@ class _OpeningBalanceFormState extends ConsumerState<_OpeningBalanceForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Quanto você tem hoje na conta?', style: display(size: 22, weight: FontWeight.w700, letterSpacing: -0.4)),
+            Text('Quanto você tem hoje na conta?',
+                style: display(size: 22, weight: FontWeight.w700, letterSpacing: -0.4)),
             gap8,
             Text(
               'A partir desse número o Grana mostra seu saldo dia a dia: o que já aconteceu e o que vem por aí '

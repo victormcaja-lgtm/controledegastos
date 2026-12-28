@@ -4,27 +4,66 @@ import 'package:go_router/go_router.dart';
 
 import '../../application/queries.dart';
 import '../../application/session.dart';
+import '../../core/categories.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../widgets.dart';
 
-/// Tela de lançamento. O valor é digitado em CENTAVOS ("1250" vira R$ 12,50)
-/// no teclado próprio — o gesto mais rápido para a ação mais repetida do dia.
-class AddEntryScreen extends ConsumerStatefulWidget {
-  const AddEntryScreen({super.key});
+/// Lançar (e editar) uma movimentação: tipo, valor, categoria, descrição e
+/// data. O valor é digitado em CENTAVOS ("1250" vira R$ 12,50) no teclado
+/// próprio. Categorias com itens (Gastos fixos → Seguro, Internet...) abrem
+/// uma segunda linha com os itens. `editingId` abre um lançamento existente.
+class AddEntryScreen extends ConsumerWidget {
+  const AddEntryScreen({super.key, this.editingId});
+
+  final String? editingId;
 
   @override
-  ConsumerState<AddEntryScreen> createState() => _AddEntryScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final categories = ref.watch(categoriesProvider);
+    final editing = editingId == null ? null : ref.watch(transactionProvider(editingId!));
+
+    Widget loading(AsyncValue<Object?> value, VoidCallback retry) =>
+        AsyncBody(value: value, onRetry: retry, builder: (_) => const SizedBox());
+
+    final Widget child;
+    if (categories.value == null) {
+      child = loading(categories, () => ref.invalidate(categoriesProvider));
+    } else if (editing != null && editing.value == null) {
+      child = loading(editing, () => ref.invalidate(transactionProvider(editingId!)));
+    } else {
+      child = _EntryForm(
+        key: ValueKey(editing?.value?.id ?? 'novo'),
+        categories: categories.value!,
+        editing: editing?.value,
+      );
+    }
+    return Scaffold(body: SafeArea(child: child));
+  }
 }
 
-class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
-  String _type = 'EXPENSE';
-  String _digits = '';
-  final _note = TextEditingController();
+class _EntryForm extends ConsumerStatefulWidget {
+  const _EntryForm({super.key, required this.categories, required this.editing});
+
+  final List<Category> categories;
+  final Transaction? editing;
+
+  @override
+  ConsumerState<_EntryForm> createState() => _EntryFormState();
+}
+
+class _EntryFormState extends ConsumerState<_EntryForm> {
+  late String _type;
+  late String _digits;
+  late final TextEditingController _note;
+  late String _date;
   final _newCategory = TextEditingController();
-  final Map<String, String?> _selected = {'EXPENSE': null, 'INCOME': null};
+
+  /// Grupo de topo escolhido por tipo e, se ele tiver itens, o item.
+  final Map<String, String?> _top = {'EXPENSE': null, 'INCOME': null};
+  String? _leaf;
   bool _newCategoryOpen = false;
   bool _creatingCategory = false;
   bool _saving = false;
@@ -33,14 +72,48 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
   String? _cardId;
   int _installments = 1;
 
+  Transaction? get _editing => widget.editing;
   int get _cents => int.parse(_digits.isEmpty ? '0' : _digits);
-  bool get _payingWithCard => _type == 'EXPENSE' && _cardId != null;
+  bool get _payingWithCard => _editing == null && _type == 'EXPENSE' && _cardId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final editing = _editing;
+    _type = editing?.type ?? 'EXPENSE';
+    _digits = editing == null ? '' : '${editing.amountCents}';
+    _note = TextEditingController(text: editing?.note ?? '');
+    _date = editing?.occurredOn ?? localTodayISO();
+    if (editing != null) {
+      final category = widget.categories.where((c) => c.id == editing.category.id).firstOrNull;
+      _top[editing.type] = category?.parentId ?? editing.category.id;
+      _leaf = category?.parentId == null ? null : category!.id;
+    }
+  }
 
   @override
   void dispose() {
     _note.dispose();
     _newCategory.dispose();
     super.dispose();
+  }
+
+  List<CategoryGroup> get _groups {
+    final editing = _editing;
+    final all = [
+      ...widget.categories,
+      // A categoria do lançamento editado pode estar arquivada (fora da lista).
+      if (editing != null && !widget.categories.any((c) => c.id == editing.category.id))
+        Category(
+          id: editing.category.id,
+          name: editing.category.name,
+          color: editing.category.color,
+          kind: editing.category.kind,
+          isSystem: false,
+          archivedAt: null,
+        ),
+    ];
+    return groupCategories(all, _type, keepId: editing?.category.id);
   }
 
   void _press(String key) {
@@ -53,7 +126,7 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
     });
   }
 
-  Future<void> _createCategory() async {
+  Future<void> _createCategory(CategoryGroup? openGroup) async {
     final name = _newCategory.text.trim();
     if (name.length < 2) {
       showToast(context, 'Dê um nome de pelo menos 2 letras.', error: true);
@@ -61,11 +134,17 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
     }
     setState(() => _creatingCategory = true);
     try {
-      final created = await ref.read(granaApiProvider).createCategory(name: name, kind: _type);
+      final created =
+          await ref.read(granaApiProvider).createCategory(name: name, kind: _type, parentId: openGroup?.category.id);
       ref.invalidate(categoriesProvider);
       if (!mounted) return;
       setState(() {
-        _selected[_type] = created.id;
+        if (created.parentId != null) {
+          _leaf = created.id;
+        } else {
+          _top[_type] = created.id;
+          _leaf = null;
+        }
         _newCategoryOpen = false;
         _newCategory.clear();
       });
@@ -77,28 +156,50 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
     }
   }
 
-  Future<void> _save(String? categoryId) async {
+  Future<void> _save(CategoryGroup? top, Category? selected) async {
     final cents = _cents;
     if (cents == 0) {
       showToast(context, 'Digite um valor primeiro.', error: true);
       return;
     }
-    if (categoryId == null) {
-      showToast(context, 'Escolha uma categoria.', error: true);
+    if (selected == null) {
+      final hasChildren = top != null && top.children.isNotEmpty;
+      showToast(
+        context,
+        hasChildren ? 'Escolha um item de ${top.category.name}.' : 'Escolha uma categoria.',
+        error: true,
+      );
+      return;
+    }
+    final description = _note.text.trim();
+    if (description.isEmpty) {
+      showToast(context, 'Escreva uma descrição curta, por exemplo "almoço".', error: true);
       return;
     }
     final api = ref.read(granaApiProvider);
     setState(() => _saving = true);
     try {
-      if (_payingWithCard) {
+      final editing = _editing;
+      if (editing != null) {
+        await api.updateTransaction(
+          editing.id,
+          type: _type,
+          amountCents: cents,
+          categoryId: selected.id,
+          occurredOn: _date,
+          note: description,
+        );
+        if (!mounted) return;
+        showToast(context, 'Lançamento atualizado');
+      } else if (_payingWithCard) {
         // No cartão, o dinheiro sai na fatura — não vira lançamento do dia.
         await api.createCardPurchase(
           _cardId!,
           amountCents: cents,
           installments: _installments,
-          purchasedOn: localTodayISO(),
-          categoryId: categoryId,
-          note: _note.text,
+          purchasedOn: _date,
+          categoryId: selected.id,
+          note: description,
         );
         if (!mounted) return;
         showToast(
@@ -109,12 +210,12 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
         await api.createTransaction(
           type: _type,
           amountCents: cents,
-          categoryId: categoryId,
-          occurredOn: localTodayISO(),
-          note: _note.text,
+          categoryId: selected.id,
+          occurredOn: _date,
+          note: description,
         );
         if (!mounted) return;
-        showToast(context, '${_type == 'INCOME' ? 'Entrada' : 'Gasto'} de ${formatMoney(cents)} salvo');
+        showToast(context, '${_type == 'INCOME' ? 'Entrada' : 'Saída'} de ${formatMoney(cents)} salva');
       }
       ref.invalidateMoney();
       context.canPop() ? context.pop() : context.go('/');
@@ -125,26 +226,51 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final categories = ref.watch(categoriesProvider);
-    final cards = ref.watch(cardsProvider).value ?? const <CreditCard>[];
-    final activeCards = cards.where((card) => card.active).toList();
-
-    return Scaffold(
-      body: SafeArea(
-        child: categories.value == null
-            ? AsyncBody(value: categories, onRetry: () => ref.invalidate(categoriesProvider), builder: (_) => const SizedBox())
-            : _form(categories.value!, activeCards),
-      ),
+  Future<void> _delete() async {
+    final editing = _editing;
+    if (editing == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Excluir este lançamento?',
+      description: 'Ele sai do saldo e dos relatórios. Não dá para desfazer.',
+      confirmLabel: 'Excluir',
+      destructive: true,
     );
+    if (!ok || !mounted) return;
+    try {
+      await ref.read(granaApiProvider).deleteTransaction(editing.id);
+      ref.invalidateMoney();
+      if (!mounted) return;
+      showToast(context, 'Lançamento excluído');
+      context.canPop() ? context.pop() : context.go('/extrato');
+    } catch (error) {
+      if (mounted) showErrorToast(context, error, 'Não deu para excluir.');
+    }
   }
 
-  Widget _form(List<Category> categories, List<CreditCard> activeCards) {
-    final visible = categories.where((c) => c.kind == _type && !c.archived).toList();
-    final selectedId = _selected[_type] ?? visible.firstOrNull?.id;
-    final selected = visible.where((c) => c.id == selectedId).firstOrNull;
+  Future<void> _pickDate() async {
+    final current = DateTime.parse(_date);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(current.year - 5),
+      lastDate: DateTime(current.year + 2),
+      locale: const Locale('pt', 'BR'),
+    );
+    if (picked != null && mounted) setState(() => _date = localTodayISO(picked));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = ref.watch(cardsProvider).value ?? const <CreditCard>[];
+    final activeCards = _editing == null ? cards.where((card) => card.active).toList() : const <CreditCard>[];
+    final groups = _groups;
+    final top = groups.where((g) => g.category.id == _top[_type]).firstOrNull ?? groups.firstOrNull;
+    final hasChildren = top != null && top.children.isNotEmpty;
+    final selected = hasChildren ? top.children.where((c) => c.id == _leaf).firstOrNull : top?.category;
     final cents = _cents;
+    final today = localTodayISO();
+    final yesterday = addDaysISO(today, -1);
 
     return Column(
       children: [
@@ -153,7 +279,7 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
             padding: const EdgeInsets.only(bottom: 8),
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 12, 20, 0),
+                padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
                 child: Row(
                   children: [
                     TextButton(
@@ -163,21 +289,32 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                     const Spacer(),
                     _TypeSwitch(
                       value: _type,
-                      onChanged: (type) => setState(() => _type = type),
+                      onChanged: (type) => setState(() {
+                        _type = type;
+                        _leaf = null;
+                      }),
                     ),
                     const Spacer(),
-                    const SizedBox(width: 64),
+                    SizedBox(
+                      width: 76,
+                      child: _editing == null
+                          ? null
+                          : TextButton(
+                              onPressed: _delete,
+                              child: Text('Excluir', style: body(color: GranaColors.clay)),
+                            ),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
               Text(
-                '${_type == 'INCOME' ? 'Quanto entrou' : 'Quanto gastou'}'
-                '${selected == null ? '' : ' em ${selected.name.toLowerCase()}'}',
+                '${_type == 'INCOME' ? 'Quanto entrou' : 'Quanto saiu'}'
+                '${selected == null ? '' : ' · ${selected.name}'}',
                 textAlign: TextAlign.center,
                 style: body(size: 13, color: GranaColors.muted),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: FittedBox(
@@ -185,7 +322,7 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                   child: Text(
                     formatMoney(cents),
                     style: display(
-                      size: 54,
+                      size: 50,
                       weight: FontWeight.w700,
                       letterSpacing: -2,
                       color: _type == 'INCOME' ? GranaColors.green : GranaColors.ink,
@@ -193,7 +330,7 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Wrap(
@@ -201,41 +338,114 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final category in visible)
+                    for (final group in groups)
                       GranaChip(
-                        label: category.name,
-                        dotColor: category.color,
-                        selected: category.id == selectedId,
-                        onTap: () => setState(() => _selected[_type] = category.id),
+                        label: group.children.isEmpty
+                            ? group.category.name
+                            : '${group.category.name} (${group.children.length})',
+                        dotColor: group.category.color,
+                        selected: group.category.id == top?.category.id,
+                        onTap: () => setState(() {
+                          _top[_type] = group.category.id;
+                          _leaf = null;
+                        }),
                       ),
-                    GranaChip(
-                      label: '+ Nova categoria',
-                      dashed: true,
-                      onTap: () => setState(() => _newCategoryOpen = !_newCategoryOpen),
-                    ),
                   ],
+                ),
+              ),
+              if (hasChildren)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: GranaColors.lineSoft, borderRadius: BorderRadius.circular(16)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        top.category.name,
+                        style: body(size: 11.5, weight: FontWeight.w500, color: GranaColors.muted),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final child in top.children)
+                            GranaChip(
+                              label: child.name,
+                              dotColor: child.color,
+                              selected: child.id == _leaf,
+                              onTap: () => setState(() => _leaf = child.id),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              Center(
+                child: TextButton(
+                  onPressed: () => setState(() => _newCategoryOpen = !_newCategoryOpen),
+                  child: Text(
+                    _newCategoryOpen
+                        ? 'fechar'
+                        : hasChildren
+                            ? '+ novo item em ${top.category.name}'
+                            : '+ nova categoria',
+                    style: body(size: 12.5, weight: FontWeight.w500, color: GranaColors.green),
+                  ),
                 ),
               ),
               if (_newCategoryOpen)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
                   child: Row(
                     children: [
                       Expanded(
-                        child: GranaInput(controller: _newCategory, hint: 'Nome da categoria', maxLength: 60),
+                        child: GranaInput(controller: _newCategory, hint: 'Nome', maxLength: 60),
                       ),
                       const SizedBox(width: 8),
-                      GranaButton(label: 'Criar', loading: _creatingCategory, onPressed: _createCategory),
+                      GranaButton(
+                        label: 'Criar',
+                        loading: _creatingCategory,
+                        onPressed: () => _createCategory(hasChildren ? top : null),
+                      ),
                     ],
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: GranaInput(controller: _note, hint: 'Descrição (ex.: almoço, gasolina)', maxLength: 140),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                child: Row(
+                  children: [
+                    GranaChip(label: 'Hoje', selected: _date == today, onTap: () => setState(() => _date = today)),
+                    const SizedBox(width: 8),
+                    GranaChip(
+                      label: 'Ontem',
+                      selected: _date == yesterday,
+                      onTap: () => setState(() => _date = yesterday),
+                    ),
+                    const SizedBox(width: 8),
+                    GranaChip(
+                      label: _date == today || _date == yesterday ? 'Outra data' : fullDate(_date),
+                      selected: _date != today && _date != yesterday,
+                      onTap: _pickDate,
+                    ),
+                  ],
+                ),
+              ),
               if (_type == 'EXPENSE' && activeCards.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Pagou com', style: body(size: 12, weight: FontWeight.w500, color: GranaColors.muted)),
+                      Text(
+                        'Pagou com',
+                        style: body(size: 12, weight: FontWeight.w500, color: GranaColors.muted),
+                      ),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
@@ -266,10 +476,6 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                     ],
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: GranaInput(controller: _note, hint: 'Observação (opcional)', maxLength: 140),
-              ),
               _Keypad(onPress: _press),
             ],
           ),
@@ -277,11 +483,15 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: GranaButton(
-            label: cents > 0 ? 'Salvar ${formatMoney(cents)}' : 'Digite o valor',
+            label: cents == 0
+                ? 'Digite o valor'
+                : _editing != null
+                    ? 'Salvar alterações'
+                    : 'Salvar ${formatMoney(cents)}',
             size: ButtonSize.lg,
             fullWidth: true,
             loading: _saving,
-            onPressed: cents > 0 ? () => _save(selectedId) : null,
+            onPressed: cents > 0 ? () => _save(top, selected) : null,
           ),
         ),
       ],
@@ -302,7 +512,7 @@ class _TypeSwitch extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final (type, label) in [('EXPENSE', 'Saiu'), ('INCOME', 'Entrou')])
+            for (final (type, label) in [('EXPENSE', 'Saída'), ('INCOME', 'Entrada')])
               GestureDetector(
                 onTap: () => onChanged(type),
                 child: Semantics(
@@ -346,7 +556,10 @@ class _InstallmentsStepper extends StatelessWidget {
             onPressed: value > 1 ? () => onChanged(value - 1) : null,
             icon: const Icon(Icons.remove_circle_outline),
           ),
-          SizedBox(width: 36, child: Text('${value}x', textAlign: TextAlign.center, style: display())),
+          SizedBox(
+            width: 36,
+            child: Text('${value}x', textAlign: TextAlign.center, style: display()),
+          ),
           IconButton(
             tooltip: 'Mais parcelas',
             onPressed: value < 48 ? () => onChanged(value + 1) : null,

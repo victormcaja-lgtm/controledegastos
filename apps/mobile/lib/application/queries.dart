@@ -23,6 +23,14 @@ final dashboardProvider = FutureProvider.family<DashboardSummary, String>(
   (ref, month) => ref.watch(granaApiProvider).dashboard(month),
 );
 
+final spendingReportProvider = FutureProvider.family<SpendingReport, String>(
+  (ref, month) => ref.watch(granaApiProvider).spendingReport(month),
+);
+
+final transactionProvider = FutureProvider.family<Transaction, String>(
+  (ref, id) => ref.watch(granaApiProvider).transaction(id),
+);
+
 final categoryReportProvider = FutureProvider.family<CategoryReport, String>(
   (ref, month) => ref.watch(granaApiProvider).categoryReport(month),
 );
@@ -61,6 +69,8 @@ extension InvalidateMoney on WidgetRef {
     invalidate(cashflowProvider);
     invalidate(dashboardProvider);
     invalidate(categoryReportProvider);
+    invalidate(spendingReportProvider);
+    invalidate(transactionProvider);
     invalidate(transactionsProvider);
     invalidate(billsProvider);
     invalidate(invoiceProvider);

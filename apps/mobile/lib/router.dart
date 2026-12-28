@@ -14,8 +14,9 @@ import 'ui/screens/goals_screen.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/list_screen.dart';
 import 'ui/screens/month_screen.dart';
-import 'ui/screens/report_screen.dart';
-import 'ui/screens/result_screen.dart';
+import 'ui/screens/forecast_screen.dart';
+import 'ui/screens/more_screen.dart';
+import 'ui/screens/spending_screen.dart';
 import 'ui/screens/settings_screen.dart';
 import 'ui/screens/simulate_screen.dart';
 
@@ -47,21 +48,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/entrar', builder: (_, _) => const LoginScreen()),
       GoRoute(path: '/criar-conta', builder: (_, _) => const SignupScreen()),
       GoRoute(path: '/trocar-senha', builder: (_, _) => const ChangePasswordScreen()),
-      GoRoute(path: '/lancar', builder: (_, _) => const AddEntryScreen()),
+      GoRoute(
+        path: '/lancar',
+        builder: (_, state) => AddEntryScreen(editingId: state.uri.queryParameters['editar']),
+      ),
+      GoRoute(path: '/lista', redirect: (_, _) => '/extrato'),
+      GoRoute(path: '/resultado', redirect: (_, _) => '/previsao'),
       ShellRoute(
         builder: (context, state, child) => _AppShell(location: state.matchedLocation, child: child),
         routes: [
           GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+          GoRoute(path: '/extrato', builder: (_, _) => const ListScreen()),
+          GoRoute(path: '/previsao', builder: (_, _) => const ForecastScreen()),
+          GoRoute(path: '/gastos', builder: (_, _) => const SpendingScreen()),
+          GoRoute(path: '/mais', builder: (_, _) => const MoreScreen()),
           GoRoute(path: '/diario', builder: (_, _) => const DiaryScreen()),
           GoRoute(path: '/contas', builder: (_, _) => const BillsScreen()),
-          GoRoute(path: '/mais', builder: (_, _) => const ReportScreen()),
-          GoRoute(path: '/resultado', builder: (_, _) => const ResultScreen()),
           GoRoute(path: '/cartoes', builder: (_, _) => const CardsScreen()),
           GoRoute(path: '/parcelas', builder: (_, _) => const DebtsScreen()),
           GoRoute(path: '/guardar', builder: (_, _) => const GoalsScreen()),
           GoRoute(path: '/ajustes', builder: (_, _) => const SettingsScreen()),
           GoRoute(path: '/posso-comprar', builder: (_, _) => const SimulateScreen()),
-          GoRoute(path: '/lista', builder: (_, _) => const ListScreen()),
           GoRoute(path: '/mes', builder: (_, _) => const MonthScreen()),
         ],
       ),
@@ -90,8 +97,9 @@ class _Splash extends StatelessWidget {
       );
 }
 
-/// Seções agrupadas sob a aba "Mais".
-const _moreSection = ['/mais', '/parcelas', '/guardar', '/ajustes', '/cartoes', '/resultado', '/posso-comprar'];
+/// Abas: Início, Extrato, Lançar, Previsão e Gastos. "Mais" fica no topo da
+/// Home e reúne o resto (contas, cartões, metas, parcelas, diário, ajustes).
+const _moreSection = ['/mais', '/parcelas', '/guardar', '/ajustes', '/cartoes', '/posso-comprar', '/diario', '/contas'];
 
 class _AppShell extends StatelessWidget {
   const _AppShell({required this.location, required this.child});
@@ -101,16 +109,15 @@ class _AppShell extends StatelessWidget {
 
   static const _items = [
     ('/', 'Início', Icons.radio_button_checked_rounded),
-    ('/diario', 'Diário', Icons.view_agenda_outlined),
+    ('/extrato', 'Extrato', Icons.view_agenda_outlined),
     ('/lancar', 'Lançar', Icons.add_rounded),
-    ('/contas', 'Contas', Icons.calendar_month_outlined),
-    ('/mais', 'Mais', Icons.pie_chart_outline_rounded),
+    ('/previsao', 'Previsão', Icons.timeline_rounded),
+    ('/gastos', 'Gastos', Icons.pie_chart_outline_rounded),
   ];
 
   bool _active(String path) {
-    if (path == '/mais') return _moreSection.any(location.startsWith);
-    if (path == '/') return location == '/' || location == '/mes';
-    if (path == '/diario') return location == '/diario' || location == '/lista';
+    // Telas de "Mais" acendem o Início, de onde se chega a elas.
+    if (path == '/') return location == '/' || location == '/mes' || _moreSection.any(location.startsWith);
     return location == path;
   }
 

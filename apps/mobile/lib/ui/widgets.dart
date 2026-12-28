@@ -682,11 +682,11 @@ class MoreTabs extends StatelessWidget {
   final String current;
 
   static const tabs = [
-    ('/resultado', 'Resultado'),
+    ('/mais', '‹ Mais'),
+    ('/contas', 'Contas fixas'),
     ('/cartoes', 'Cartões'),
-    ('/mais', 'Categorias'),
+    ('/guardar', 'Metas'),
     ('/parcelas', 'Parcelas'),
-    ('/guardar', 'Guardar'),
     ('/ajustes', 'Ajustes'),
   ];
 

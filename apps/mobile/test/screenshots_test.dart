@@ -32,7 +32,14 @@ MockClient _api() => MockClient((request) async {
           http.Response.bytes(utf8.encode(body), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       final path = request.url.path;
       if (path == '/api/auth/refresh') return ok('{"accessToken":"a","expiresIn":900,"user":$_user}');
-      if (path == '/api/cashflow') return ok(_fixture('cashflow_home'));
+      if (path == '/api/cashflow') {
+        // A Previsão pede 12 meses (começa antes do mês corrente); a Home, só o mês.
+        final from = request.url.queryParameters['from'] ?? '';
+        final month = (request.url.queryParameters['today'] ?? '').padRight(7).substring(0, 7);
+        return ok(_fixture(from.startsWith(month) ? 'cashflow_home' : 'cashflow_forecast'));
+      }
+      if (path == '/api/reports/spending') return ok(_fixture('spending'));
+      if (path == '/api/transactions') return ok(_fixture('transactions'));
       if (path == '/api/bills/overdue') return ok(_fixture('overdue'));
       if (path == '/api/bills') return ok(_fixture('bills'));
       if (path == '/api/cards') return ok(_fixture('cards'));
@@ -68,13 +75,17 @@ void main() {
 
   const screens = {
     'inicio': '/',
-    'diario': '/diario',
+    'extrato': '/extrato',
     'lancar': '/lancar',
+    'previsao': '/previsao',
+    'gastos': '/gastos',
+    'mais': '/mais',
+    'diario': '/diario',
     'contas': '/contas',
     'cartoes': '/cartoes',
-    'categorias': '/mais',
     'parcelas': '/parcelas',
     'guardar': '/guardar',
+    'ajustes': '/ajustes',
     'resumo-do-mes': '/mes',
   };
 
