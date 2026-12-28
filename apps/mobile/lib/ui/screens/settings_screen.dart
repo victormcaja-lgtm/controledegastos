@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../application/queries.dart';
 import '../../application/session.dart';
+import '../../core/categories.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/theme.dart';
@@ -48,6 +49,8 @@ class SettingsScreen extends ConsumerWidget {
               _OpeningBalanceCard(key: ValueKey('${data.openingDate}-${data.openingBalanceCents}'), settings: data),
               gap14,
               _PreferencesCard(settings: data),
+              gap14,
+              const _ResetCard(),
               gap14,
               const _AccountCard(),
             ],
@@ -163,7 +166,10 @@ class _IncomesCardState extends ConsumerState<_IncomesCard> {
           LinkText(_formOpen ? 'fechar' : '+ nova entrada', onTap: () => setState(() => _formOpen = !_formOpen)),
           if (_formOpen) ...[
             gap12,
-            LabeledField(label: 'Nome', child: GranaInput(controller: _name, hint: 'Salário')),
+            LabeledField(
+              label: 'Nome',
+              child: GranaInput(controller: _name, hint: 'Salário'),
+            ),
             gap12,
             Row(
               children: [
@@ -174,7 +180,13 @@ class _IncomesCardState extends ConsumerState<_IncomesCard> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                SizedBox(width: 96, child: LabeledField(label: 'Dia', child: GranaInput(controller: _day, keyboard: GranaInput.number))),
+                SizedBox(
+                  width: 96,
+                  child: LabeledField(
+                    label: 'Dia',
+                    child: GranaInput(controller: _day, keyboard: GranaInput.number),
+                  ),
+                ),
               ],
             ),
             gap12,
@@ -199,6 +211,7 @@ class _CategoriesCardState extends ConsumerState<_CategoriesCard> {
   bool _formOpen = false;
   bool _busy = false;
   String _kind = 'EXPENSE';
+  String? _parentId;
   final _name = TextEditingController();
 
   @override
@@ -215,7 +228,7 @@ class _CategoriesCardState extends ConsumerState<_CategoriesCard> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(granaApiProvider).createCategory(name: name, kind: _kind);
+      await ref.read(granaApiProvider).createCategory(name: name, kind: _kind, parentId: _parentId);
       if (!mounted) return;
       showToast(context, 'Categoria cadastrada');
       _name.clear();
@@ -258,6 +271,35 @@ class _CategoriesCardState extends ConsumerState<_CategoriesCard> {
     }
   }
 
+  Widget _categoryRow(Category category, {bool nested = false}) => Padding(
+        padding: EdgeInsets.only(left: nested ? 20 : 0),
+        child: ListRow(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: [
+              ColorDot(category.color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  category.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: body(weight: nested ? FontWeight.w400 : FontWeight.w500),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _archive(category),
+                child: Text(
+                  'arquivar',
+                  style: body(size: 12.5, weight: FontWeight.w500, color: GranaColors.soft),
+                ),
+              ),
+              if (!category.isSystem)
+                DeleteIconButton(tooltip: 'Excluir ${category.name}', onPressed: () => _delete(category)),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final categories = ref.watch(categoriesProvider).value ?? const <Category>[];
@@ -267,47 +309,50 @@ class _CategoriesCardState extends ConsumerState<_CategoriesCard> {
         children: [
           SectionHeader(title: 'Categorias', aside: Text('${categories.length} cadastradas')),
           const SizedBox(height: 4),
-          for (var i = 0; i < categories.length; i++)
-            ListRow(
-              last: i == categories.length - 1,
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  ColorDot(categories[i].color),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(categories[i].name, overflow: TextOverflow.ellipsis, style: body(weight: FontWeight.w500)),
-                        Text(
-                          categories[i].isExpense ? 'despesa' : 'receita',
-                          style: body(size: 11.5, color: GranaColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => _archive(categories[i]),
-                    child: Text('arquivar', style: body(size: 12.5, weight: FontWeight.w500, color: GranaColors.soft)),
-                  ),
-                  if (!categories[i].isSystem)
-                    DeleteIconButton(tooltip: 'Excluir ${categories[i].name}', onPressed: () => _delete(categories[i])),
-                ],
+          for (final (kind, title) in [('INCOME', 'ENTRADAS'), ('EXPENSE', 'SAÍDAS')]) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 10, bottom: 2),
+              child: Text(
+                title,
+                style: body(size: 11.5, weight: FontWeight.w600, color: GranaColors.muted),
               ),
             ),
+            for (final group in groupCategories(categories, kind)) ...[
+              _categoryRow(group.category),
+              for (final child in group.children) _categoryRow(child, nested: true),
+            ],
+          ],
           gap8,
           LinkText(_formOpen ? 'fechar' : '+ nova categoria', onTap: () => setState(() => _formOpen = !_formOpen)),
           if (_formOpen) ...[
             gap12,
-            LabeledField(label: 'Nome', child: GranaInput(controller: _name, hint: 'Farmácia', maxLength: 60)),
+            LabeledField(
+              label: 'Nome',
+              child: GranaInput(controller: _name, hint: 'Farmácia', maxLength: 60),
+            ),
             gap12,
             LabeledField(
               label: 'Tipo',
               child: GranaSelect<String>(
                 value: _kind,
-                items: const [('EXPENSE', 'Despesa'), ('INCOME', 'Receita')],
-                onChanged: (kind) => setState(() => _kind = kind ?? 'EXPENSE'),
+                items: const [('EXPENSE', 'Saída'), ('INCOME', 'Entrada')],
+                onChanged: (kind) => setState(() {
+                  _kind = kind ?? 'EXPENSE';
+                  _parentId = null;
+                }),
+              ),
+            ),
+            gap12,
+            LabeledField(
+              label: 'Dentro de',
+              hint: 'Ex.: um novo gasto fixo vai dentro de Gastos fixos.',
+              child: GranaSelect<String>(
+                value: _parentId ?? '',
+                items: [
+                  ('', 'Nenhum (categoria principal)'),
+                  for (final group in groupCategories(categories, _kind)) (group.category.id, group.category.name),
+                ],
+                onChanged: (id) => setState(() => _parentId = id == null || id.isEmpty ? null : id),
               ),
             ),
             gap12,
@@ -336,6 +381,7 @@ class _OpeningBalanceCardState extends ConsumerState<_OpeningBalanceCard> {
   late final _average = TextEditingController(
     text: widget.settings.dailyBudgetCents == null ? '' : centsToInput(widget.settings.dailyBudgetCents!),
   );
+  late final _margin = TextEditingController(text: '${widget.settings.comfortMarginPercent}');
   late String _date = widget.settings.openingDate ?? localTodayISO();
   bool _busy = false;
 
@@ -343,6 +389,7 @@ class _OpeningBalanceCardState extends ConsumerState<_OpeningBalanceCard> {
   void dispose() {
     _balance.dispose();
     _average.dispose();
+    _margin.dispose();
     super.dispose();
   }
 
@@ -371,6 +418,7 @@ class _OpeningBalanceCardState extends ConsumerState<_OpeningBalanceCard> {
         'openingBalanceCents': balance,
         'openingDate': _date,
         'dailyBudgetCents': average == null ? null : (average < 0 ? 0 : average),
+        'comfortMarginPercent': (int.tryParse(_margin.text.trim()) ?? 20).clamp(0, 100),
       });
       if (!mounted) return;
       showToast(context, 'Saldo atualizado');
@@ -430,6 +478,12 @@ class _OpeningBalanceCardState extends ConsumerState<_OpeningBalanceCard> {
             label: 'Gasto médio por dia (R\$)',
             hint: 'Deixe vazio para calcular pelos seus lançamentos dos últimos 90 dias. Ex.: ${formatMoney(5000)}.',
             child: GranaInput(controller: _average, hint: 'automático', keyboard: GranaInput.money),
+          ),
+          gap12,
+          LabeledField(
+            label: 'Margem do termômetro (%)',
+            hint: 'Verde quando o dinheiro livre do mês passa desta porcentagem do que entra. Padrão: 20%.',
+            child: GranaInput(controller: _margin, keyboard: TextInputType.number),
           ),
           gap12,
           GranaButton(label: 'Salvar saldo', fullWidth: true, loading: _busy, onPressed: _save),
@@ -509,10 +563,7 @@ class _AccountCard extends ConsumerWidget {
           Text(user?.email ?? '', style: body(size: 11.5, color: GranaColors.muted)),
           if (user?.isAdmin ?? false) ...[
             gap8,
-            Text(
-              'A administração de usuários continua no site.',
-              style: body(size: 11.5, color: GranaColors.muted),
-            ),
+            Text('A administração de usuários continua no site.', style: body(size: 11.5, color: GranaColors.muted)),
           ],
           const SizedBox(height: 16),
           GranaButton(
@@ -532,4 +583,104 @@ class _AccountCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/* ─────────────────────────── Recomeçar do zero ──────────────────────── */
+
+/// Apaga todo o financeiro desta conta. Exige digitar a palavra APAGAR.
+class _ResetCard extends ConsumerStatefulWidget {
+  const _ResetCard();
+
+  @override
+  ConsumerState<_ResetCard> createState() => _ResetCardState();
+}
+
+class _ResetCardState extends ConsumerState<_ResetCard> {
+  final _typed = TextEditingController();
+  bool _open = false;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _typed.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reset() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(granaApiProvider).resetFinance();
+      if (!mounted) return;
+      showToast(context, 'Pronto. Tudo zerado — comece informando seu saldo na tela inicial.');
+      _typed.clear();
+      setState(() => _open = false);
+      ref
+        ..invalidate(settingsProvider)
+        ..invalidate(categoriesProvider)
+        ..invalidateMoney();
+    } catch (error) {
+      if (mounted) showErrorToast(context, error, 'Não deu para apagar.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GranaCard(
+        borderColor: GranaColors.clay.withValues(alpha: 0.4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionHeader(title: 'Recomeçar do zero'),
+            const SizedBox(height: 4),
+            Text(
+              'Apaga todos os seus lançamentos, categorias, contas fixas, entradas, cartões, metas, parcelas e o saldo '
+              'inicial, e recria as categorias padrão. Seu login continua. Não dá para desfazer.',
+              style: body(size: 12.5, color: GranaColors.soft, height: 1.45),
+            ),
+            gap12,
+            if (!_open)
+              GranaButton(
+                label: 'Quero recomeçar do zero',
+                variant: ButtonVariant.secondary,
+                onPressed: () => setState(() => _open = true),
+              )
+            else ...[
+              LabeledField(
+                label: 'Digite APAGAR para confirmar',
+                child: GranaInput(controller: _typed),
+              ),
+              gap12,
+              Row(
+                children: [
+                  Expanded(
+                    child: GranaButton(
+                      label: 'Cancelar',
+                      variant: ButtonVariant.secondary,
+                      fullWidth: true,
+                      onPressed: () => setState(() => _open = false),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: GranaButton(
+                      label: 'Apagar tudo',
+                      variant: ButtonVariant.danger,
+                      fullWidth: true,
+                      loading: _busy,
+                      onPressed: _typed.text == 'APAGAR' ? _reset : null,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
 }

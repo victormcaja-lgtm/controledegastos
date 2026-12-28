@@ -55,6 +55,9 @@ class GranaApi {
   Future<DashboardSummary> dashboard(String month) async =>
       DashboardSummary.fromJson(await client.get('/api/dashboard', query: {'month': month}) as Json);
 
+  Future<SpendingReport> spendingReport(String month) async =>
+      SpendingReport.fromJson(await client.get('/api/reports/spending', query: {'month': month}) as Json);
+
   Future<CategoryReport> categoryReport(String month) async =>
       CategoryReport.fromJson(await client.get('/api/reports/categories', query: {'month': month}) as Json);
 
@@ -62,8 +65,10 @@ class GranaApi {
 
   Future<List<Category>> categories() async => _list(await client.get('/api/categories'), Category.fromJson);
 
-  Future<Category> createCategory({required String name, required String kind}) async =>
-      Category.fromJson(await client.post('/api/categories', {'name': name, 'kind': kind}) as Json);
+  Future<Category> createCategory({required String name, required String kind, String? parentId}) async =>
+      Category.fromJson(
+        await client.post('/api/categories', {'name': name, 'kind': kind, 'parentId': ?parentId}) as Json,
+      );
 
   Future<void> archiveCategory(String id) => client.patch('/api/categories/$id', {'archived': true});
 
@@ -91,6 +96,25 @@ class GranaApi {
         'categoryId': categoryId,
         'occurredOn': occurredOn,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      });
+
+  Future<Transaction> transaction(String id) async =>
+      Transaction.fromJson(await client.get('/api/transactions/$id') as Json);
+
+  Future<void> updateTransaction(
+    String id, {
+    required String type,
+    required int amountCents,
+    required String categoryId,
+    required String occurredOn,
+    required String note,
+  }) =>
+      client.patch('/api/transactions/$id', {
+        'type': type,
+        'amountCents': amountCents,
+        'categoryId': categoryId,
+        'occurredOn': occurredOn,
+        'note': note.trim(),
       });
 
   Future<void> deleteTransaction(String id) => client.delete('/api/transactions/$id');
@@ -199,6 +223,14 @@ class GranaApi {
 
   Future<void> deleteIncome(String id) => client.delete('/api/incomes/$id');
 
+  /// "Recebi": confirma a entrada fixa de um mês (cria o lançamento).
+  Future<void> confirmIncome(String id, {required String month, required String receivedOn, int? amountCents}) =>
+      client.post('/api/incomes/$id/receipts', {
+        'month': month,
+        'receivedOn': receivedOn,
+        'amountCents': ?amountCents,
+      });
+
   /* ── Dívidas ── */
 
   Future<DebtOverview> debts() async => DebtOverview.fromJson(await client.get('/api/debts') as Json);
@@ -242,4 +274,7 @@ class GranaApi {
 
   Future<Settings> updateSettings(Map<String, Object?> data) async =>
       Settings.fromJson(await client.patch('/api/settings', data) as Json);
+
+  /// Recomeçar do zero: apaga todo o financeiro da conta (sem volta).
+  Future<void> resetFinance() => client.post('/api/finance/reset', {'confirm': 'APAGAR'});
 }

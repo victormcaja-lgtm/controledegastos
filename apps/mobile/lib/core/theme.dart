@@ -19,6 +19,9 @@ abstract final class GranaColors {
   static const green = Color(0xFF5B7A6B);
   static const mint = Color(0xFF8FAE9C);
   static const clay = Color(0xFFC0704F);
+
+  /// Termômetro: amarelo = em dia, com pouca margem.
+  static const amber = Color(0xFFA77B22);
 }
 
 abstract final class GranaRadius {

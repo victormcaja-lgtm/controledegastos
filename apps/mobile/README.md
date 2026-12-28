@@ -5,16 +5,16 @@ mensagens e formatação. Tem todas as telas do usuário; a administração de u
 
 ## Telas
 
-| Aba / rota            | Tela                                                         |
-| --------------------- | ------------------------------------------------------------ |
-| Início `/`            | Saldo hoje, fim do mês, menor saldo, atrasos, próximos 7 dias |
-| Diário `/diario`      | Dia a dia com saldo; "lista do mês" em `/lista`              |
-| Lançar `/lancar`      | Teclado em centavos, categoria, conta/Pix ou cartão          |
-| Contas `/contas`      | Calendário, baixa por mês, atrasos, cadastro                 |
-| Mais                  | Resultado, Cartões, Categorias, Parcelas, Guardar, Ajustes   |
-| `/posso-comprar`      | Simulação com e sem a compra                                 |
-| `/mes`                | Resumo do mês ("deve sobrar")                                |
-| `/entrar`, `/criar-conta`, `/trocar-senha` | Acesso                                  |
+| Aba / rota                                 | Tela                                                                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Início `/`                                 | Termômetro, "você pode gastar R$ X por dia", saldo, fechamento, entradas e saídas do mês, contas pendentes ("Paguei"), a receber ("Recebi"), onde mais gastei |
+| Extrato `/extrato`                         | Lançamentos do mês com filtros (Entradas, Saídas, grupos); toque edita                                                                                        |
+| Lançar `/lancar`                           | Tipo, valor em centavos, categoria em grupo, descrição, data; `?editar=id` edita/exclui                                                                       |
+| Previsão `/previsao`                       | 12 meses com a situação de cada um e o detalhe do mês                                                                                                         |
+| Gastos `/gastos`                           | Ranking por grupo, distribuição, comparação e aumentos                                                                                                        |
+| Mais `/mais`                               | Contas fixas, Posso comprar?, Cartões, Metas, Parcelas, Saldo dia a dia, Ajustes                                                                              |
+| `/mes`                                     | Resumo do mês ("deve sobrar")                                                                                                                                 |
+| `/entrar`, `/criar-conta`, `/trocar-senha` | Acesso                                                                                                                                                        |
 
 ## Arquitetura
 

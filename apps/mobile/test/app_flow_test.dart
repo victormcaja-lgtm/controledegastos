@@ -111,7 +111,7 @@ void main() {
 
     await login(tester, 'SenhaBoa123');
     expect(find.text('Quanto você tem hoje na conta?'), findsOneWidget);
-    expect(find.text('Diário'), findsOneWidget, reason: 'barra inferior visível');
+    expect(find.text('Extrato'), findsOneWidget, reason: 'barra inferior visível');
     expect(tokens.value, 'r1');
   });
 

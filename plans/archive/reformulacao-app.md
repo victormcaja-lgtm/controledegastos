@@ -184,3 +184,33 @@ Verificado quando: `flutter analyze` e `flutter test` verdes + capturas de tela 
 | 5 Gastos                  | —          |
 | 6 Navegação               | —          |
 | 7 Flutter                 | —          |
+
+## 7. Registro da execução (28/12/2026)
+
+**Entregue**, em 6 PRs, cada um integrado no `main` com o CI verde:
+
+- #7: categorias em grupo, lançamento completo (descrição, data, edição), recomeçar do zero;
+- #8: receitas previstas e confirmadas ("Recebi"), painel do mês, termômetro e limite diário;
+- #9: previsão mensal;
+- #10: onde estou gastando;
+- #11: navegação;
+- PR da fase 7: app Flutter com as mesmas telas.
+
+**Desvios do plano**
+
+- Fases 2 e 3 foram num PR só (mesmos arquivos do saldo futuro).
+- O CI passou a fixar o Flutter 3.47.7: o "stable" novo reprovava o `flutter analyze` sem mudança no app.
+- Entradas e saídas do mês no painel contam o mês inteiro, mesmo com o saldo inicial no meio dele
+  (achado no teste visual: a Home divergia do Extrato).
+- No app, símbolos que as fontes embutidas não têm (☰, ▾, 🎉) viraram ícones ou texto.
+
+**Verificação**
+
+- API: 85 testes (domínio + integração com Postgres).
+- Site: typecheck, lint e build, mais roteiros no Chromium a 390px e 1280px em cada fase.
+- App: `flutter analyze` e 37 testes, com capturas das telas novas em `apps/mobile/test/screenshots`.
+
+**Fica para depois**
+
+- Remover a tabela `debts` depois que as parcelas forem movidas para Contas.
+- Apagar os dados antigos da conta do dono: é o botão "Recomeçar do zero" em Ajustes, a critério dele.
