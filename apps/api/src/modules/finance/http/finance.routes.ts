@@ -6,6 +6,8 @@ import {
   cardPurchaseSchema,
   cardSchema,
   cashflowQuerySchema,
+  spendingQuerySchema,
+  spendingReportSchema,
   confirmIncomeRequestSchema,
   cashflowSchema,
   convertDebtRequestSchema,
@@ -84,6 +86,24 @@ export function financeRoutes(container: Container): FastifyPluginAsyncZod {
       },
       async (request) =>
         container.dashboard.summary.execute(
+          request.actor.userId,
+          request.query.month ?? currentMonthRef(),
+        ),
+    );
+
+    route.get(
+      '/reports/spending',
+      {
+        schema: {
+          tags: ['Dashboard'],
+          summary: 'Onde estou gastando: ranking por grupo, comparação e aumentos',
+          security: [{ bearerAuth: [] }],
+          querystring: spendingQuerySchema,
+          response: { 200: spendingReportSchema },
+        },
+      },
+      async (request) =>
+        container.dashboard.spending.execute(
           request.actor.userId,
           request.query.month ?? currentMonthRef(),
         ),

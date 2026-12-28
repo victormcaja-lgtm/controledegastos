@@ -68,6 +68,7 @@ import {
   ListIncomesUseCase,
   UpdateIncomeUseCase,
 } from './modules/finance/application/incomes.usecases.js';
+import { GetSpendingReportUseCase } from './modules/finance/application/spending.usecases.js';
 import {
   CashflowInputLoader,
   GetCashflowUseCase,
@@ -239,6 +240,12 @@ export function buildContainer(app: FastifyInstance) {
         transactionRepository,
         billRepository,
         incomeRepository,
+      ),
+      spending: new GetSpendingReportUseCase(
+        transactionRepository,
+        billRepository,
+        cardRepository,
+        categoryRepository,
       ),
       categoryReport: new GetCategoryReportUseCase(
         transactionRepository,

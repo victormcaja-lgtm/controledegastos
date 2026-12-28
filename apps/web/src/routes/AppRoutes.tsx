@@ -23,6 +23,7 @@ import { DiaryPage } from '@/pages/DiaryPage';
 import { SimulatePage } from '@/pages/SimulatePage';
 import { CardsPage } from '@/pages/CardsPage';
 import { ForecastPage } from '@/pages/ForecastPage';
+import { SpendingPage } from '@/pages/SpendingPage';
 import { features } from '@/config/env';
 
 /** Só entra quem tem sessão. Guarda a rota pretendida para voltar depois do login. */
@@ -102,6 +103,7 @@ export function AppRoutes() {
               <Route path="/posso-comprar" element={<SimulatePage />} />
               <Route path="/cartoes" element={<CardsPage />} />
               <Route path="/previsao" element={<ForecastPage />} />
+              <Route path="/gastos" element={<SpendingPage />} />
               <Route path="/resultado" element={<Navigate to="/previsao" replace />} />
             </>
           )}

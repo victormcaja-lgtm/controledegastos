@@ -28,6 +28,7 @@ const MORE_SECTION_PATHS = [
   '/cartoes',
   '/resultado',
   '/previsao',
+  '/gastos',
   '/posso-comprar',
 ];
 

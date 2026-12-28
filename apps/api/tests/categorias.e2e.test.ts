@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/shared/infra/database/prisma.js';
-import { currentMonthRef } from '@grana/shared';
+import { addMonths, currentMonthRef } from '@grana/shared';
 
 /**
  * Reformulação — fase 1: categorias em grupo, edição de lançamento e
@@ -280,5 +280,53 @@ describe('recomeçar do zero', () => {
       headers: auth(userToken),
     });
     expect(dashboard.json().incomeCents).toBe(0);
+  });
+});
+
+describe('onde estou gastando', () => {
+  it('agrupa Gastos fixos, compara com a média e aponta o aumento', async () => {
+    const list = await categories();
+    const month = currentMonthRef();
+    const day = (ref: string) => `${ref}-01`;
+    const post = (payload: object) =>
+      app.inject({ method: 'POST', url: '/api/transactions', headers: auth(userToken), payload });
+
+    for (const offset of [1, 2, 3]) {
+      await post({
+        type: 'EXPENSE',
+        amountCents: 10_000,
+        categoryId: byName(list, 'Comida').id,
+        occurredOn: day(addMonths(month, -offset)),
+        note: 'Mercado',
+      });
+    }
+    await post({
+      type: 'EXPENSE',
+      amountCents: 30_000,
+      categoryId: byName(list, 'Comida').id,
+      occurredOn: day(month),
+      note: 'Mercado',
+    });
+    await post({
+      type: 'EXPENSE',
+      amountCents: 5_000,
+      categoryId: byName(list, 'Seguro').id,
+      occurredOn: day(month),
+      note: 'Seguro',
+    });
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/reports/spending?month=${month}`,
+      headers: auth(userToken),
+    });
+    expect(response.statusCode).toBe(200);
+    const report = response.json();
+    expect(report.totalCents).toBe(35_000);
+    expect(report.groups.map((g: { name: string }) => g.name)).toEqual(['Comida', 'Gastos fixos']);
+    expect(report.groups[1].children[0]).toMatchObject({ name: 'Seguro', totalCents: 5_000 });
+    expect(report.groups[0]).toMatchObject({ averageCents: 10_000, increased: true });
+    expect(report.increases[0]).toMatchObject({ name: 'Comida', deltaCents: 20_000 });
+    expect(report.trend).toHaveLength(6);
   });
 });
