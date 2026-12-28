@@ -12,6 +12,7 @@ import type {
   InvoiceDetail,
   OverdueBill,
   SimulatePurchaseRequest,
+  SpendingReport,
   SimulationResult,
   UpdateCardRequest,
   BillsOverview,
@@ -84,6 +85,8 @@ export const granaGateway = {
 
   /* ── Dashboard ── */
   dashboard: (month: MonthRef) => api.get<DashboardSummary>(`/api/dashboard${toQuery({ month })}`),
+  spendingReport: (month: MonthRef) =>
+    api.get<SpendingReport>(`/api/reports/spending${toQuery({ month })}`),
   categoryReport: (month: MonthRef) =>
     api.get<CategoryReport>(`/api/reports/categories${toQuery({ month })}`),
 

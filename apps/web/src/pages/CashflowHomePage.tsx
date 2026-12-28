@@ -15,7 +15,7 @@ import { PendingPaymentsList } from '@/components/organisms/PendingPaymentsList'
 import { STATUS_COPY, ThermometerBar } from '@/components/organisms/Thermometer';
 import {
   useCashflow,
-  useCategoryReport,
+  useSpendingReport,
   useSettings,
   useUpdateSettings,
 } from '@/application/hooks/queries';
@@ -36,7 +36,7 @@ export function CashflowHomePage() {
 
   const { data, isPending, isError } = useCashflow(from, to);
   const { data: settings } = useSettings();
-  const { data: report } = useCategoryReport(today.slice(0, 7));
+  const { data: report } = useSpendingReport(today.slice(0, 7));
   const hideCents = settings?.roundCents ?? false;
 
   if (isPending) return <Spinner />;
@@ -53,7 +53,7 @@ export function CashflowHomePage() {
 
   const month = data.currentMonth;
   const copy = STATUS_COPY[month.status];
-  const topCategories = (report?.items ?? []).slice(0, 3);
+  const topCategories = (report?.groups ?? []).filter((item) => item.totalCents > 0).slice(0, 3);
 
   return (
     <div className="px-5 pt-[22px] pb-6">
@@ -141,7 +141,7 @@ export function CashflowHomePage() {
         <SectionHeader
           title="Onde mais gastei"
           aside={
-            <Link to="/mais" className="text-green hover:underline">
+            <Link to="/gastos" className="text-green hover:underline">
               ver tudo
             </Link>
           }
@@ -151,7 +151,7 @@ export function CashflowHomePage() {
         ) : (
           <ul className="mt-2 flex flex-col gap-2.5">
             {topCategories.map((item) => (
-              <li key={item.categoryId ?? item.name}>
+              <li key={item.categoryId}>
                 <div className="flex items-baseline justify-between text-[13px]">
                   <span className="font-medium">{item.name}</span>
                   <span className="text-soft">
@@ -161,7 +161,10 @@ export function CashflowHomePage() {
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line-soft">
                   <div
                     className="h-full rounded-full"
-                    style={{ width: `${item.relativeWidth}%`, background: item.color }}
+                    style={{
+                      width: `${Math.max(3, (item.totalCents / topCategories[0]!.totalCents) * 100)}%`,
+                      background: item.color,
+                    }}
                   />
                 </div>
               </li>

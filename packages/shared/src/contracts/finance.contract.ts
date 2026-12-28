@@ -313,11 +313,7 @@ export type SettingsDTO = z.infer<typeof settingsSchema>;
 
 /** Só as preferências liga/desliga — usadas pelos toggles da tela de Ajustes. */
 export type BooleanSettingKey =
-  | 'overspendAlerts'
-  | 'weeklySummary'
-  | 'roundCents'
-  | 'autoDarkMode'
-  | 'showDailyAllowance';
+  'overspendAlerts' | 'weeklySummary' | 'roundCents' | 'autoDarkMode' | 'showDailyAllowance';
 
 export const updateSettingsRequestSchema = z
   .object({
@@ -417,3 +413,53 @@ export const billsOverviewSchema = z.object({
   calendar: z.array(calendarDaySchema),
 });
 export type BillsOverview = z.infer<typeof billsOverviewSchema>;
+
+/* ─────────────────────── Onde estou gastando mais ───────────────────── */
+
+export const spendingQuerySchema = z.object({ month: monthRefSchema.optional() });
+
+const spendingItemBase = z.object({
+  categoryId: z.string(),
+  name: z.string(),
+  color: z.string(),
+  totalCents: z.number().int(),
+  /** Percentual do total do mês. */
+  percent: z.number().int(),
+  previousCents: z.number().int(),
+  /** Média dos 3 meses anteriores; `null` sem histórico. */
+  averageCents: z.number().int().nullable(),
+  /** Mês atual − média. */
+  deltaCents: z.number().int().nullable(),
+  /** Mais de 20% e pelo menos R$ 20 acima da média. */
+  increased: z.boolean(),
+});
+
+/** Um grupo (ou categoria simples) com os itens dele. */
+export const spendingItemSchema = spendingItemBase.extend({
+  children: z.array(spendingItemBase),
+});
+export type SpendingItem = z.infer<typeof spendingItemSchema>;
+
+export const spendingReportSchema = z.object({
+  month: z.string(),
+  monthLabel: z.string(),
+  totalCents: z.number().int(),
+  previousTotalCents: z.number().int(),
+  averageTotalCents: z.number().int().nullable(),
+  /** Ranking por grupo, do maior para o menor. */
+  groups: z.array(spendingItemSchema),
+  /** Categorias acima da média, do maior aumento para o menor. */
+  increases: z.array(
+    z.object({
+      categoryId: z.string(),
+      name: z.string(),
+      totalCents: z.number().int(),
+      averageCents: z.number().int(),
+      deltaCents: z.number().int(),
+    }),
+  ),
+  /** Total gasto nos últimos 6 meses (o último é o mês consultado). */
+  trend: z.array(z.object({ month: z.string(), label: z.string(), totalCents: z.number().int() })),
+  summary: z.string(),
+});
+export type SpendingReport = z.infer<typeof spendingReportSchema>;

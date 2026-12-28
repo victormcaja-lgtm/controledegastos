@@ -38,6 +38,7 @@ import { localTodayISO } from '@/application/dates';
 export const queryKeys = {
   dashboard: (month: MonthRef) => ['dashboard', month] as const,
   categoryReport: (month: MonthRef) => ['report', 'categories', month] as const,
+  spendingReport: (month: MonthRef) => ['report', 'spending', month] as const,
   categories: () => ['categories'] as const,
   transactions: (query: Partial<ListTransactionsQuery>) => ['transactions', query] as const,
   transaction: (id: string) => ['transactions', 'one', id] as const,
@@ -71,6 +72,14 @@ export function useDashboard(month: MonthRef) {
   return useQuery({
     queryKey: queryKeys.dashboard(month),
     queryFn: () => granaGateway.dashboard(month),
+  });
+}
+
+export function useSpendingReport(month: MonthRef) {
+  return useQuery({
+    queryKey: queryKeys.spendingReport(month),
+    queryFn: () => granaGateway.spendingReport(month),
+    placeholderData: (previous) => previous,
   });
 }
 
