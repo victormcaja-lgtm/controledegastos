@@ -289,10 +289,12 @@ export function projectCashFlow(input: CashflowInput, from: string, to: string):
   for (const bill of input.bills) {
     for (const month of billMonths(bill, openingMonth, endMonth)) {
       const dueDate = isoDateFromMonthDay(month, bill.dueDay);
-      // Conta que venceu antes do saldo inicial já está embutida nele.
-      if (dueDate < openingDate) continue;
-
       const payment = payments.get(paymentKey(bill.id, month));
+      // Sem baixa, conta que venceu antes do saldo inicial já está embutida
+      // nele. Com baixa, vale a data do pagamento: pagou depois do saldo
+      // inicial, o dinheiro saiu depois — desconta.
+      if (payment ? payment.paidOn < openingDate : dueDate < openingDate) continue;
+
       const label = billLabel(bill, month);
 
       if (payment) {

@@ -201,6 +201,39 @@ describe('projectCashFlow — contas fixas', () => {
     expect(result.endOfMonthCents).toBe(100_000);
   });
 
+  it('conta que venceu antes do saldo inicial, mas foi paga depois dele, desconta do saldo', () => {
+    // Saldo inicial em 12/10; o aluguel venceu dia 10 e só foi pago dia 13.
+    const result = projectCashFlow(
+      baseInput({
+        openingDate: '2026-10-12',
+        bills: [rent],
+        billPayments: [
+          { billId: 'b1', month: '2026-10', paidOn: '2026-10-13', amountCents: 150_000, status: 'PAID' },
+        ],
+      }),
+      '2026-10-01',
+      '2026-10-31',
+    );
+    expect(balanceOn(result, '2026-10-12')).toBe(100_000);
+    expect(result.todayBalanceCents).toBe(-50_000);
+    expect(result.endOfMonthCents).toBe(-50_000);
+  });
+
+  it('baixa feita antes do saldo inicial já está embutida nele', () => {
+    const result = projectCashFlow(
+      baseInput({
+        openingDate: '2026-10-12',
+        bills: [rent],
+        billPayments: [
+          { billId: 'b1', month: '2026-10', paidOn: '2026-10-09', amountCents: 150_000, status: 'PAID' },
+        ],
+      }),
+      '2026-10-01',
+      '2026-10-31',
+    );
+    expect(result.todayBalanceCents).toBe(100_000);
+  });
+
   it('conta com prazo para de aparecer depois da última parcela', () => {
     const result = projectCashFlow(
       baseInput({

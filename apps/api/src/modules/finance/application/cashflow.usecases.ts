@@ -30,8 +30,25 @@ import type {
 import { toISODate } from '../infra/finance.mappers.js';
 
 /** "Hoje" em UTC, quando o cliente não manda o dele. */
+/**
+ * Fuso das datas do dia a dia (baixa de conta, "hoje" do servidor). O horário
+ * de um pagamento é gravado em UTC; às 23h de Brasília já é o dia seguinte
+ * lá, e a baixa cairia "amanhã" — fora do saldo de hoje.
+ */
+export const APP_TIME_ZONE = 'America/Sao_Paulo';
+
+/** Data (AAAA-MM-DD) de um instante no fuso do app. */
+export function localISODate(instant: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: APP_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(instant);
+}
+
 export function serverToday(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localISODate(new Date());
 }
 
 function parseISODate(iso: string): Date {
@@ -120,7 +137,7 @@ export class CashflowInputLoader {
         month: payment.month,
         status: payment.status,
         amountCents: payment.amountCents,
-        paidOn: toISODate(payment.paidAt),
+        paidOn: localISODate(payment.paidAt),
       })),
       cardInvoices: cards.flatMap((card) =>
         buildInvoices(
@@ -145,7 +162,7 @@ export class CashflowInputLoader {
       goalDeposits: deposits.map((deposit) => ({
         goalId: deposit.goalId,
         goalName: deposit.goalName,
-        date: toISODate(deposit.createdAt),
+        date: localISODate(deposit.createdAt),
         amountCents: deposit.amountCents,
       })),
       dailyAverageCents: average,

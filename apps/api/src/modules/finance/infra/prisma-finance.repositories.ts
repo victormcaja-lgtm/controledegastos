@@ -383,6 +383,7 @@ export class PrismaBillRepository implements BillRepository {
         userId: params.userId,
         referenceMonth,
         amountCents: params.amountCents,
+        paidAt: new Date(),
         status,
       },
       update: { amountCents: params.amountCents, paidAt: new Date(), status },
@@ -542,7 +543,7 @@ export class PrismaGoalRepository implements GoalRepository {
    */
   async addDeposit(userId: string, goalId: string, amountCents: number) {
     await this.db.$transaction([
-      this.db.goalDeposit.create({ data: { goalId, amountCents } }),
+      this.db.goalDeposit.create({ data: { goalId, amountCents, createdAt: new Date() } }),
       this.db.goal.updateMany({
         where: { id: goalId, userId },
         data: { savedCents: { increment: amountCents } },
